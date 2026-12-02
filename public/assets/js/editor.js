@@ -162,49 +162,84 @@
   const SIZE_OF = { 'rcb-fs-s': '2', 'rcb-fs-l': '4', 'rcb-fs-xl': '5' };
   const COLOR_OF = { 'rcb-c-red': '#c9272c', 'rcb-c-blue': '#062b55', 'rcb-c-green': '#17703a', 'rcb-c-gray': '#657383' };
   function fontCmd(cmd, value) { document.execCommand('styleWithCSS', false, false); document.execCommand(cmd, false, value); }
-  // Markierten Text auf eine feste Punktgröße setzen (oder mit 0 auf die Standardgröße zurück).
-  function applySize(root, pt) {
+  // Schriftarten zur Auswahl (CSS-Klasse => Anzeige). Nur Schriften, die auf allen Geräten vorhanden sind.
+  const FONT_FAMILIES = [['arial', 'Arial'], ['verdana', 'Verdana'], ['trebuchet', 'Trebuchet MS'], ['georgia', 'Georgia'], ['times', 'Times New Roman'], ['courier', 'Courier New']];
+  const HIGHLIGHTS = [['yellow', '#fff176', 'Gelb'], ['green', '#b9f6ca', 'Grün'], ['blue', '#b3e5fc', 'Blau']];
+  // Gestaltungs-<span> (Größe, Schriftart, Textmarker) erkennen.
+  const STYLE_SPAN = /^rcb-(fs-\d+|ff-[a-z]+|hl-[a-z]+)$/;
+  /**
+   * Markierten Text mit einer Gestaltungsklasse versehen, z. B. prefix 'rcb-fs-' und value 14.
+   * Mit leerem value wird die jeweilige Angabe im markierten Bereich entfernt.
+   */
+  function applyStyle(root, prefix, value) {
     if (!root) return;
     fontCmd('fontSize', '7');
     root.querySelectorAll('font[size="7"]').forEach((font) => {
-      // Ältere Größenangaben im markierten Bereich entfernen, damit die neue Größe gilt.
-      font.querySelectorAll('span[class^="rcb-fs-"], font[size]').forEach((inner) => {
+      // Ältere Angaben derselben Art im markierten Bereich entfernen, damit die neue gilt.
+      font.querySelectorAll('span[class^="' + prefix + '"]' + (prefix === 'rcb-fs-' ? ', font[size]' : '')).forEach((inner) => {
         if (inner.tagName === 'FONT') { inner.removeAttribute('size'); if (!inner.attributes.length) inner.replaceWith(...inner.childNodes); }
         else inner.replaceWith(...inner.childNodes);
       });
       const span = document.createElement('span');
-      if (pt) span.className = 'rcb-fs-' + pt;
+      if (value) span.className = prefix + value;
       while (font.firstChild) span.append(font.firstChild);
       font.replaceWith(span);
-      // Liegt die Markierung genau in einer alten Größen-Angabe, wird die alte entfernt statt verschachtelt.
-      const meaningful = (el) => [...el.childNodes].filter((c) => !(c.nodeType === 3 && !c.textContent.trim()));
-      let parent = span.parentElement;
-      while (parent && parent !== root && parent.tagName === 'SPAN' && /(^|\s)rcb-fs-/.test(parent.className) && meaningful(parent).length === 1) {
-        const up = parent.parentElement;
-        parent.replaceWith(...parent.childNodes);
-        parent = up;
+      // Liegt die Markierung genau in einer alten Angabe derselben Art (auch mit anderer Formatierung dazwischen),
+      // wird die alte entfernt statt verschachtelt.
+      const meaningful = (n) => [...n.childNodes].filter((c) => !(c.nodeType === 3 && !c.textContent.trim()));
+      let child = span;
+      while (child.parentElement && child.parentElement !== root && meaningful(child.parentElement).length === 1) {
+        const parent = child.parentElement;
+        if (parent.tagName === 'SPAN' && parent.className.startsWith(prefix)) { parent.replaceWith(...parent.childNodes); continue; }
+        if (!['SPAN', 'FONT', 'U', 'S', 'STRONG', 'B', 'EM', 'I', 'SUB', 'SUP', 'A'].includes(parent.tagName)) break;
+        child = parent;
       }
-      if (!pt) span.replaceWith(...span.childNodes);
+      if (!value) span.replaceWith(...span.childNodes);
     });
   }
-  // Punktgröße an der aktuellen Schreibmarke ermitteln (für die Anzeige im Auswahlfeld).
-  function currentPt() {
+  function applySize(root, pt) { applyStyle(root, 'rcb-fs-', pt ? String(pt) : ''); }
+  // Alle Größen, Schriftarten und Textmarker im markierten Bereich entfernen.
+  function clearStyleSpans(root) {
     const sel = getSelection();
-    if (!sel.rangeCount) return '';
+    if (!root || !sel.rangeCount) return;
+    const range = sel.getRangeAt(0);
+    const { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = range;
+    const spans = [...root.querySelectorAll('span[class]')].filter((span) => [...span.classList].some((c) => STYLE_SPAN.test(c)) && range.intersectsNode(span));
+    spans.forEach((span) => span.replaceWith(...span.childNodes));
+    // Markierung wiederherstellen (Textknoten bleiben beim Auspacken erhalten).
+    if (sc.nodeType === 3 && ec.nodeType === 3 && root.contains(sc) && root.contains(ec)) {
+      const r = document.createRange(); r.setStart(sc, so); r.setEnd(ec, eo); sel.removeAllRanges(); sel.addRange(r);
+    }
+  }
+  // Element an der Schreibmarke (für die Anzeige in den Auswahlfeldern).
+  function caretElement() {
+    const sel = getSelection();
+    if (!sel.rangeCount) return null;
     let node = sel.anchorNode;
     if (node && node.nodeType === 3) node = node.parentElement;
-    if (!node || !activeRich || !activeRich.contains(node)) return '';
+    return node && activeRich && activeRich.contains(node) ? node : null;
+  }
+  // Punktgröße an der aktuellen Schreibmarke ermitteln.
+  function currentPt() {
+    const node = caretElement();
+    if (!node) return '';
     const px = parseFloat(getComputedStyle(node).fontSize);
     return px ? String(Math.round(px * 0.75)) : '';
+  }
+  // Gesetzte Schriftart an der Schreibmarke ermitteln ('' = Standardschrift der Webseite).
+  function currentFamily() {
+    const node = caretElement();
+    const span = node && node.closest('span[class^="rcb-ff-"]');
+    return span && activeRich.contains(span) ? span.className.replace('rcb-ff-', '') : '';
   }
   // Gespeicherte Gestaltungsklassen in die Form bringen, die der Browser-Editor versteht (<font>, text-align).
   function toEditable(root) {
     root.querySelectorAll('span[class*="rcb-"]').forEach((span) => {
-      const pt = [...span.classList].find((c) => /^rcb-fs-\d+$/.test(c));
-      if (pt) {
-        // Punktgröße bleibt als <span>, eine Farbe kommt als <font> hinein.
+      const keep = [...span.classList].filter((c) => STYLE_SPAN.test(c));
+      if (keep.length) {
+        // Größe, Schriftart und Textmarker bleiben als <span>, eine Farbe kommt als <font> hinein.
         const color = [...span.classList].map((c) => COLOR_OF[c]).find(Boolean);
-        span.className = pt;
+        span.className = keep.join(' ');
         if (color) { const font = document.createElement('font'); font.setAttribute('color', color); while (span.firstChild) font.append(span.firstChild); span.append(font); }
         return;
       }
@@ -226,23 +261,57 @@
     ['Ü2', 'Zwischenüberschrift', () => document.execCommand('formatBlock', false, 'h3')],
     ['B', 'Fett', () => document.execCommand('bold')],
     ['I', 'Kursiv', () => document.execCommand('italic')],
+    ['U', 'Unterstrichen', () => document.execCommand('underline')],
+    ['S', 'Durchgestrichen', () => document.execCommand('strikeThrough')],
+    ['x²', 'Hochgestellt', () => document.execCommand('superscript')],
+    ['x₂', 'Tiefgestellt', () => document.execCommand('subscript')],
     ['•', 'Aufzählung', () => document.execCommand('insertUnorderedList')],
     ['1.', 'Nummerierte Liste', () => document.execCommand('insertOrderedList')],
     ['🔗', 'Link einfügen', () => { const url = prompt('Adresse des Links (z. B. https://… oder /termine.php):'); if (url) document.execCommand('createLink', false, url.trim()); }],
     ['🖼', 'Bild einfügen', () => { const saved = saveSelection(); openImagePicker((url) => { restoreSelection(saved); document.execCommand('insertImage', false, url); richChanged(activeRich); }); }],
-    ['⌫', 'Formatierung entfernen', () => { document.execCommand('removeFormat'); document.execCommand('unlink'); }],
+    ['―', 'Trennlinie einfügen', () => document.execCommand('insertHorizontalRule')],
+    ['⌫', 'Formatierung entfernen', () => { clearStyleSpans(activeRich); document.execCommand('removeFormat'); document.execCommand('unlink'); }],
+    ['↶', 'Rückgängig (Strg+Z)', () => undoStep(), true],
+    ['↷', 'Wiederholen (Strg+Y)', () => redoStep(), true],
     '|',
     ['⇤', 'Linksbündig', () => document.execCommand('justifyLeft')],
     ['⇔', 'Zentriert', () => document.execCommand('justifyCenter')],
     ['⇥', 'Rechtsbündig', () => document.execCommand('justifyRight')],
     '|',
+    { familySelect: true },
     { sizeSelect: true },
     '|',
     ...TEXT_COLORS.map(([hex, name]) => ({ swatch: hex, title: 'Textfarbe: ' + name, fn: () => fontCmd('foreColor', hex) })),
+    '|',
+    ...HIGHLIGHTS.map(([key, hex, name]) => ({ marker: hex, title: 'Textmarker: ' + name, fn: () => applyStyle(activeRich, 'rcb-hl-', key) })),
+    { marker: 'none', title: 'Textmarker entfernen', fn: () => applyStyle(activeRich, 'rcb-hl-', '') },
   ];
   let sizeSel = null;
+  let famSel = null;
   fmtButtons.forEach((b) => {
     if (b === '|') { fmt.append(el('span', { class: 'rcb-ed-sep', 'aria-hidden': 'true' })); return; }
+    if (b.familySelect) {
+      famSel = el('select', { class: 'rcb-ed-size rcb-ed-family', title: 'Schriftart', 'aria-label': 'Schriftart' });
+      famSel.append(el('option', { value: '', text: 'Standardschrift' }));
+      FONT_FAMILIES.forEach(([key, name]) => { const o = el('option', { value: key, text: name }); o.style.fontFamily = name; famSel.append(o); });
+      let savedF = null;
+      famSel.addEventListener('mousedown', () => { savedF = saveSelection(); });
+      famSel.addEventListener('focus', () => { if (!savedF) savedF = saveSelection(); });
+      famSel.addEventListener('change', () => {
+        if (!activeRich) return;
+        activeRich.focus();
+        restoreSelection(savedF);
+        snapshot(activeRich);
+        applyStyle(activeRich, 'rcb-ff-', famSel.value);
+        sealSnapshot(activeRich);
+        richChanged(activeRich);
+        savedF = null;
+        famSel.value = currentFamily();
+      });
+      famSel.addEventListener('blur', () => { savedF = null; });
+      fmt.append(famSel);
+      return;
+    }
     if (b.sizeSelect) {
       sizeSel = el('select', { class: 'rcb-ed-size', title: 'Schriftgröße in Punkt (12 = normale Textgröße)', 'aria-label': 'Schriftgröße' });
       sizeSel.append(el('option', { value: '', text: 'Größe' }));
@@ -256,7 +325,9 @@
         if (v === '' || !activeRich) return;
         activeRich.focus();
         restoreSelection(saved);
+        snapshot(activeRich);
         applySize(activeRich, Number(v));
+        sealSnapshot(activeRich);
         richChanged(activeRich);
         saved = null;
         sizeSel.value = currentPt();
@@ -270,14 +341,35 @@
     const btn = el('button', {
       type: 'button', title, 'aria-label': title, text: label,
       onmousedown: (e) => e.preventDefault(),
-      onclick: () => { if (activeRich) { activeRich.focus(); fn(); richChanged(activeRich); } },
+      onclick: () => { if (activeRich) { activeRich.focus(); if (!b[3]) snapshot(activeRich); fn(); if (!b[3]) sealSnapshot(activeRich); richChanged(activeRich); } },
     });
     if (b.swatch) { btn.classList.add('rcb-ed-swatch'); btn.style.background = b.swatch; }
+    if (b.marker) { btn.classList.add('rcb-ed-marker'); btn.textContent = 'ab'; if (b.marker === 'none') btn.classList.add('rcb-ed-marker-none'); else btn.style.background = b.marker; }
+    if (Array.isArray(b) && ['B', 'I', 'U', 'S'].includes(label)) btn.classList.add('rcb-ed-' + label.toLowerCase());
     fmt.append(btn);
   });
   document.body.append(fmt);
 
   function richChanged(node) { if (node) markDirty(node.dataset.rcbKey, 'rich', node.innerHTML); }
+  // Eigene Rückgängig-Schritte für Formatierungen aus der Leiste (der Browser kennt nur seine eigenen Befehle).
+  const undoStack = [];
+  const redoStack = [];
+  function snapshot(node) { if (node) { undoStack.push({ node, before: node.innerHTML }); if (undoStack.length > 50) undoStack.shift(); redoStack.length = 0; } }
+  function sealSnapshot(node) { const last = undoStack[undoStack.length - 1]; if (last && last.node === node) last.after = node.innerHTML; }
+  function undoStep() {
+    const last = undoStack[undoStack.length - 1];
+    if (last && last.node === activeRich && activeRich.innerHTML === last.after) {
+      undoStack.pop(); redoStack.push(last); activeRich.innerHTML = last.before; return;
+    }
+    document.execCommand('undo');
+  }
+  function redoStep() {
+    const next = redoStack[redoStack.length - 1];
+    if (next && next.node === activeRich && activeRich.innerHTML === next.before) {
+      redoStack.pop(); undoStack.push(next); activeRich.innerHTML = next.after; return;
+    }
+    document.execCommand('redo');
+  }
   function placeFormatBar(node) {
     const r = node.getBoundingClientRect();
     fmt.hidden = false;
@@ -298,6 +390,7 @@
     if (!sizeSel || !activeRich || document.activeElement === sizeSel) return;
     const pt = currentPt();
     sizeSel.value = FONT_SIZES.includes(Number(pt)) ? pt : '';
+    if (famSel && document.activeElement !== famSel) famSel.value = currentFamily();
   });
 
   function saveSelection() { const s = getSelection(); return s.rangeCount ? s.getRangeAt(0).cloneRange() : null; }

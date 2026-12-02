@@ -83,3 +83,11 @@ body.rcb-previewing a:not(.rcb-ed-btn), body.rcb-previewing button:not(.rcb-ed-b
 .rcb-focus-prev div { width: 100%; border-radius: 8px; background-size: cover; border: 1px solid rgba(255,255,255,.25); }
 .rcb-focus-prev figcaption { margin-top: 4px; font-size: 12px; color: #c9ccd3; }
 .rcb-crop-actions { gap: 8px; }
+
+.rcb-ed-format select.rcb-ed-family { max-width: 150px; }
+.rcb-ed-format button.rcb-ed-b { font-weight: 900; }
+.rcb-ed-format button.rcb-ed-i { font-style: italic; }
+.rcb-ed-format button.rcb-ed-u { text-decoration: underline; }
+.rcb-ed-format button.rcb-ed-s { text-decoration: line-through; }
+.rcb-ed-format button.rcb-ed-marker { color: #111; font-weight: 800; border: 2px solid #3a3c44; }
+.rcb-ed-format button.rcb-ed-marker-none { background: #fff; color: #111; text-decoration: line-through; }

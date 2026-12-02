@@ -12,9 +12,9 @@ final class RichText
         'h2' => [], 'h3' => [], 'h4' => [], 'ul' => [], 'ol' => [], 'li' => [], 'blockquote' => [],
         'a' => ['href'], 'img' => ['src', 'alt'],
         'table' => [], 'thead' => [], 'tbody' => [], 'tr' => [], 'td' => ['colspan'], 'th' => ['colspan'],
-        'span' => [],
+        'span' => [], 's' => [], 'sub' => [], 'sup' => [], 'hr' => [],
     ];
-    private const RENAME = ['b' => 'strong', 'i' => 'em', 'h1' => 'h2', 'h5' => 'h4', 'h6' => 'h4', 'div' => 'p', 'font' => 'span'];
+    private const RENAME = ['b' => 'strong', 'i' => 'em', 'h1' => 'h2', 'h5' => 'h4', 'h6' => 'h4', 'div' => 'p', 'font' => 'span', 'strike' => 's', 'del' => 's', 'ins' => 'u'];
     /** Blöcke, die links/zentriert/rechts ausgerichtet werden dürfen. */
     private const ALIGNABLE = ['p', 'h2', 'h3', 'h4', 'li', 'blockquote'];
     /** Feste Textfarben aus dem Editor (Farbwert im Editor => CSS-Klasse). */
@@ -29,7 +29,7 @@ final class RichText
             return '';
         }
         if (!class_exists('DOMDocument')) {
-            return strip_tags($html, '<p><br><strong><em><u><h2><h3><h4><ul><ol><li><blockquote>');
+            return strip_tags($html, '<p><br><strong><em><u><s><sub><sup><hr><h2><h3><h4><ul><ol><li><blockquote>');
         }
         $doc = new DOMDocument('1.0', 'UTF-8');
         $previous = libxml_use_internal_errors(true);
@@ -73,6 +73,9 @@ final class RichText
         if ($tag === 'br') {
             return '<br>';
         }
+        if ($tag === 'hr') {
+            return '<hr>';
+        }
         $attrs = '';
         foreach (self::TAGS[$tag] as $name) {
             if (!$node->hasAttribute($name)) {
@@ -114,7 +117,7 @@ final class RichText
         $found = [];
         $style = strtolower($node->getAttribute('style'));
         foreach (preg_split('/\s+/', $node->getAttribute('class')) ?: [] as $c) {
-            if (preg_match('/^rcb-(al-(left|center|right)|c-(red|blue|green|gray)|fs-(s|l|xl|8|9|10|11|12|14|16|18|20|24|28|32|36))$/', $c)) {
+            if (preg_match('/^rcb-(al-(left|center|right)|c-(red|blue|green|gray)|fs-(s|l|xl|8|9|10|11|12|14|16|18|20|24|28|32|36)|ff-(arial|verdana|trebuchet|georgia|times|courier)|hl-(yellow|green|blue))$/', $c)) {
                 $found[] = $c;
             }
         }
