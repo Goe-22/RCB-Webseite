@@ -28,6 +28,7 @@ body.rcb-editing .site-header { top: 56px; }
 .rcb-ed-format { position: absolute; z-index: 9998; display: flex; gap: 4px; padding: 6px; border-radius: 10px; background: #15161a; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
 .rcb-ed-format button { min-width: 34px; height: 32px; padding: 0 8px; border: 1px solid #3a3c44; border-radius: 6px; background: #2a2c33; color: #fff; font: 700 13px system-ui, sans-serif; cursor: pointer; }
 .rcb-ed-format button:hover { background: #d71920; }
+.rcb-ed-format select.rcb-ed-size { height: 32px; padding: 0 6px; border: 1px solid #3a3c44; border-radius: 6px; background: #2a2c33; color: #fff; font: 700 13px system-ui, sans-serif; cursor: pointer; }
 
 .rcb-ed-modal { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.6); }
 .rcb-ed-modal[hidden] { display: none; }

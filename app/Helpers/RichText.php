@@ -114,7 +114,7 @@ final class RichText
         $found = [];
         $style = strtolower($node->getAttribute('style'));
         foreach (preg_split('/\s+/', $node->getAttribute('class')) ?: [] as $c) {
-            if (preg_match('/^rcb-(al-(left|center|right)|c-(red|blue|green|gray)|fs-(s|l|xl))$/', $c)) {
+            if (preg_match('/^rcb-(al-(left|center|right)|c-(red|blue|green|gray)|fs-(s|l|xl|8|9|10|11|12|14|16|18|20|24|28|32|36))$/', $c)) {
                 $found[] = $c;
             }
         }

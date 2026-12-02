@@ -157,12 +157,57 @@
   /* ---------- Formatierte Texte ---------- */
   // Feste Vereinsfarben für Text (die Webseite zeigt sie in den Farben aus Admin → Design).
   const TEXT_COLORS = [['#1d2733', 'Standard'], ['#c9272c', 'Rot'], ['#062b55', 'Blau'], ['#17703a', 'Grün'], ['#657383', 'Grau']];
+  // Schriftgrößen in Punkt wie in Word (12 pt = normale Textgröße der Webseite).
+  const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36];
   const SIZE_OF = { 'rcb-fs-s': '2', 'rcb-fs-l': '4', 'rcb-fs-xl': '5' };
   const COLOR_OF = { 'rcb-c-red': '#c9272c', 'rcb-c-blue': '#062b55', 'rcb-c-green': '#17703a', 'rcb-c-gray': '#657383' };
   function fontCmd(cmd, value) { document.execCommand('styleWithCSS', false, false); document.execCommand(cmd, false, value); }
+  // Markierten Text auf eine feste Punktgröße setzen (oder mit 0 auf die Standardgröße zurück).
+  function applySize(root, pt) {
+    if (!root) return;
+    fontCmd('fontSize', '7');
+    root.querySelectorAll('font[size="7"]').forEach((font) => {
+      // Ältere Größenangaben im markierten Bereich entfernen, damit die neue Größe gilt.
+      font.querySelectorAll('span[class^="rcb-fs-"], font[size]').forEach((inner) => {
+        if (inner.tagName === 'FONT') { inner.removeAttribute('size'); if (!inner.attributes.length) inner.replaceWith(...inner.childNodes); }
+        else inner.replaceWith(...inner.childNodes);
+      });
+      const span = document.createElement('span');
+      if (pt) span.className = 'rcb-fs-' + pt;
+      while (font.firstChild) span.append(font.firstChild);
+      font.replaceWith(span);
+      // Liegt die Markierung genau in einer alten Größen-Angabe, wird die alte entfernt statt verschachtelt.
+      const meaningful = (el) => [...el.childNodes].filter((c) => !(c.nodeType === 3 && !c.textContent.trim()));
+      let parent = span.parentElement;
+      while (parent && parent !== root && parent.tagName === 'SPAN' && /(^|\s)rcb-fs-/.test(parent.className) && meaningful(parent).length === 1) {
+        const up = parent.parentElement;
+        parent.replaceWith(...parent.childNodes);
+        parent = up;
+      }
+      if (!pt) span.replaceWith(...span.childNodes);
+    });
+  }
+  // Punktgröße an der aktuellen Schreibmarke ermitteln (für die Anzeige im Auswahlfeld).
+  function currentPt() {
+    const sel = getSelection();
+    if (!sel.rangeCount) return '';
+    let node = sel.anchorNode;
+    if (node && node.nodeType === 3) node = node.parentElement;
+    if (!node || !activeRich || !activeRich.contains(node)) return '';
+    const px = parseFloat(getComputedStyle(node).fontSize);
+    return px ? String(Math.round(px * 0.75)) : '';
+  }
   // Gespeicherte Gestaltungsklassen in die Form bringen, die der Browser-Editor versteht (<font>, text-align).
   function toEditable(root) {
     root.querySelectorAll('span[class*="rcb-"]').forEach((span) => {
+      const pt = [...span.classList].find((c) => /^rcb-fs-\d+$/.test(c));
+      if (pt) {
+        // Punktgröße bleibt als <span>, eine Farbe kommt als <font> hinein.
+        const color = [...span.classList].map((c) => COLOR_OF[c]).find(Boolean);
+        span.className = pt;
+        if (color) { const font = document.createElement('font'); font.setAttribute('color', color); while (span.firstChild) font.append(span.firstChild); span.append(font); }
+        return;
+      }
       const font = document.createElement('font');
       span.classList.forEach((c) => { if (SIZE_OF[c]) font.setAttribute('size', SIZE_OF[c]); if (COLOR_OF[c]) font.setAttribute('color', COLOR_OF[c]); });
       while (span.firstChild) font.append(span.firstChild);
@@ -191,15 +236,36 @@
     ['⇔', 'Zentriert', () => document.execCommand('justifyCenter')],
     ['⇥', 'Rechtsbündig', () => document.execCommand('justifyRight')],
     '|',
-    ['A−', 'Kleine Schrift', () => fontCmd('fontSize', '2')],
-    ['A', 'Normale Schriftgröße', () => fontCmd('fontSize', '3')],
-    ['A+', 'Große Schrift', () => fontCmd('fontSize', '4')],
-    ['A++', 'Sehr große Schrift', () => fontCmd('fontSize', '5')],
+    { sizeSelect: true },
     '|',
     ...TEXT_COLORS.map(([hex, name]) => ({ swatch: hex, title: 'Textfarbe: ' + name, fn: () => fontCmd('foreColor', hex) })),
   ];
+  let sizeSel = null;
   fmtButtons.forEach((b) => {
     if (b === '|') { fmt.append(el('span', { class: 'rcb-ed-sep', 'aria-hidden': 'true' })); return; }
+    if (b.sizeSelect) {
+      sizeSel = el('select', { class: 'rcb-ed-size', title: 'Schriftgröße in Punkt (12 = normale Textgröße)', 'aria-label': 'Schriftgröße' });
+      sizeSel.append(el('option', { value: '', text: 'Größe' }));
+      FONT_SIZES.forEach((pt) => sizeSel.append(el('option', { value: String(pt), text: pt + ' pt' })));
+      sizeSel.append(el('option', { value: '0', text: 'Standard' }));
+      let saved = null;
+      sizeSel.addEventListener('mousedown', () => { saved = saveSelection(); });
+      sizeSel.addEventListener('focus', () => { if (!saved) saved = saveSelection(); });
+      sizeSel.addEventListener('change', () => {
+        const v = sizeSel.value;
+        if (v === '' || !activeRich) return;
+        activeRich.focus();
+        restoreSelection(saved);
+        applySize(activeRich, Number(v));
+        richChanged(activeRich);
+        saved = null;
+        sizeSel.value = currentPt();
+        if (!FONT_SIZES.includes(Number(sizeSel.value))) sizeSel.value = '';
+      });
+      sizeSel.addEventListener('blur', () => { saved = null; });
+      fmt.append(sizeSel);
+      return;
+    }
     const [label, title, fn] = Array.isArray(b) ? b : ['', b.title, b.fn];
     const btn = el('button', {
       type: 'button', title, 'aria-label': title, text: label,
@@ -228,6 +294,11 @@
     node.addEventListener('blur', () => setTimeout(() => { if (!fmt.contains(document.activeElement) && document.activeElement !== node) fmt.hidden = true; }, 150));
   });
   window.addEventListener('scroll', () => { if (activeRich && !fmt.hidden) placeFormatBar(activeRich); }, { passive: true });
+  document.addEventListener('selectionchange', () => {
+    if (!sizeSel || !activeRich || document.activeElement === sizeSel) return;
+    const pt = currentPt();
+    sizeSel.value = FONT_SIZES.includes(Number(pt)) ? pt : '';
+  });
 
   function saveSelection() { const s = getSelection(); return s.rangeCount ? s.getRangeAt(0).cloneRange() : null; }
   function restoreSelection(r) { if (!r) return; const s = getSelection(); s.removeAllRanges(); s.addRange(r); }

@@ -940,5 +940,7 @@ button,input,textarea,select{font:inherit}
 .rcb-al-left{text-align:left}.rcb-al-center{text-align:center}.rcb-al-right{text-align:right}
 .rcb-c-red{color:var(--rcb-red)}.rcb-c-blue{color:var(--rcb-blue)}.rcb-c-green{color:#17703a}.rcb-c-gray{color:var(--rcb-muted)}
 .rcb-fs-s{font-size:.875em}.rcb-fs-l{font-size:1.25em}.rcb-fs-xl{font-size:1.5em;line-height:1.35}
+/* Schriftgrößen in Punkt aus dem Editor */
+.rcb-fs-8{font-size:8pt}.rcb-fs-9{font-size:9pt}.rcb-fs-10{font-size:10pt}.rcb-fs-11{font-size:11pt}.rcb-fs-12{font-size:12pt}.rcb-fs-14{font-size:14pt}.rcb-fs-16{font-size:16pt}.rcb-fs-18{font-size:18pt}.rcb-fs-20{font-size:20pt}.rcb-fs-24{font-size:24pt}.rcb-fs-28{font-size:28pt}.rcb-fs-32{font-size:32pt}.rcb-fs-36{font-size:36pt}.rcb-fs-20,.rcb-fs-24,.rcb-fs-28,.rcb-fs-32,.rcb-fs-36{line-height:1.3}
 .rcb-section-off{position:relative;opacity:.45;outline:2px dashed #c9272c;outline-offset:-6px}
 .rcb-section-off::before{content:"Ausgeblendet – nur im Bearbeiten-Modus sichtbar";position:absolute;top:10px;right:14px;z-index:5;padding:3px 9px;border-radius:6px;background:#c9272c;color:#fff;font:700 12px system-ui,sans-serif}

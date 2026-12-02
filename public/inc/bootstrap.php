@@ -275,7 +275,7 @@ function rcb_header(string $active = 'home'): void
     echo '<meta name="theme-color" content="#062b55">';
     echo '<title>' . rcb_h($siteName) . '</title>';
     echo '<meta name="description" content="' . rcb_h(rcb_setting('site_description', 'RC-Modellsport in Zwickau')) . '">';
-    echo '<link rel="stylesheet" href="/assets/css/style.css">';
+    echo '<link rel="stylesheet" href="/assets/css/style.css?v=' . rcb_asset_version('css/style.css') . '">';
     echo '<style id="rcb-design">' . rcb_design_css(rcb_design(), (string)$GLOBALS['rcb_page_key']) . '</style>';
     echo '<script src="/assets/js/site.js" defer></script>';
     if ($editor) {
@@ -298,8 +298,8 @@ function rcb_header(string $active = 'home'): void
             }
         }
         echo '<script type="application/json" id="rcb-pages">' . json_encode($editorPages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . '</script>';
-        echo '<link rel="stylesheet" href="/assets/css/editor.css">';
-        echo '<script src="/assets/js/editor.js" data-mode="' . rcb_h($editor['mode']) . '" data-scope="' . rcb_h($editor['scope']) . '" defer></script>';
+        echo '<link rel="stylesheet" href="/assets/css/editor.css?v=' . rcb_asset_version('css/editor.css') . '">';
+        echo '<script src="/assets/js/editor.js?v=' . rcb_asset_version('js/editor.js') . '" data-mode="' . rcb_h($editor['mode']) . '" data-scope="' . rcb_h($editor['scope']) . '" defer></script>';
     }
     echo '<style>
     main{padding:0}.rcb-wrap{width:min(100% - 32px,1200px);margin:0 auto}
@@ -419,6 +419,13 @@ function rcb_header(string $active = 'home'): void
         echo '<li><a href="' . rcb_h($url) . '"' . $aria . ($isHidden ? $hiddenMark : '') . '>' . rcb_h($label) . '</a></li>';
     }
     echo $cta . '</ul></nav></div></header><main>';
+}
+
+/** Änderungsstand einer Datei unter /assets, damit Browser nach Updates die neue Fassung laden. */
+function rcb_asset_version(string $path): string
+{
+    $mtime = @filemtime(dirname(__DIR__) . '/assets/' . $path);
+    return $mtime ? (string)$mtime : '1';
 }
 
 function rcb_footer(): void
