@@ -211,6 +211,34 @@
       const r = document.createRange(); r.setStart(sc, so); r.setEnd(ec, eo); sel.removeAllRanges(); sel.addRange(r);
     }
   }
+  // Zeilenabstand wie in Word (Faktor => CSS-Klasse am Absatz).
+  const LINE_HEIGHTS = [['10', '1,0'], ['115', '1,15'], ['15', '1,5'], ['20', '2,0'], ['25', '2,5']];
+  const BLOCKS = 'p,h2,h3,h4,li,blockquote';
+  // Absätze, die von der Markierung berührt werden.
+  function selectedBlocks(root) {
+    const sel = getSelection();
+    if (!root || !sel.rangeCount) return [];
+    const range = sel.getRangeAt(0);
+    const list = [...root.querySelectorAll(BLOCKS)].filter((b) => range.intersectsNode(b) && !b.querySelector(BLOCKS));
+    if (!list.length) {
+      let n = range.startContainer; if (n.nodeType === 3) n = n.parentElement;
+      const b = n && n.closest(BLOCKS); if (b && root.contains(b)) list.push(b);
+    }
+    return list;
+  }
+  function applyLineHeight(root, key) {
+    selectedBlocks(root).forEach((b) => {
+      [...b.classList].filter((c) => c.startsWith('rcb-lh-')).forEach((c) => b.classList.remove(c));
+      if (key) b.classList.add('rcb-lh-' + key);
+      if (!b.className) b.removeAttribute('class');
+    });
+  }
+  function currentLineHeight() {
+    const node = caretElement();
+    const b = node && node.closest(BLOCKS);
+    const c = b && [...b.classList].find((x) => x.startsWith('rcb-lh-'));
+    return c ? c.replace('rcb-lh-', '') : '';
+  }
   // Element an der Schreibmarke (für die Anzeige in den Auswahlfeldern).
   function caretElement() {
     const sel = getSelection();
@@ -280,6 +308,7 @@
     '|',
     { familySelect: true },
     { sizeSelect: true },
+    { lineSelect: true },
     '|',
     ...TEXT_COLORS.map(([hex, name]) => ({ swatch: hex, title: 'Textfarbe: ' + name, fn: () => fontCmd('foreColor', hex) })),
     '|',
@@ -288,8 +317,30 @@
   ];
   let sizeSel = null;
   let famSel = null;
+  let lineSel = null;
   fmtButtons.forEach((b) => {
     if (b === '|') { fmt.append(el('span', { class: 'rcb-ed-sep', 'aria-hidden': 'true' })); return; }
+    if (b.lineSelect) {
+      lineSel = el('select', { class: 'rcb-ed-size rcb-ed-line', title: 'Zeilenabstand der markierten Absätze', 'aria-label': 'Zeilenabstand' });
+      lineSel.append(el('option', { value: '', text: '↕ Standard' }));
+      LINE_HEIGHTS.forEach(([key, name]) => lineSel.append(el('option', { value: key, text: '↕ ' + name })));
+      let savedL = null;
+      lineSel.addEventListener('mousedown', () => { savedL = saveSelection(); });
+      lineSel.addEventListener('focus', () => { if (!savedL) savedL = saveSelection(); });
+      lineSel.addEventListener('change', () => {
+        if (!activeRich) return;
+        activeRich.focus();
+        restoreSelection(savedL);
+        snapshot(activeRich);
+        applyLineHeight(activeRich, lineSel.value);
+        sealSnapshot(activeRich);
+        richChanged(activeRich);
+        savedL = null;
+      });
+      lineSel.addEventListener('blur', () => { savedL = null; });
+      fmt.append(lineSel);
+      return;
+    }
     if (b.familySelect) {
       famSel = el('select', { class: 'rcb-ed-size rcb-ed-family', title: 'Schriftart', 'aria-label': 'Schriftart' });
       famSel.append(el('option', { value: '', text: 'Standardschrift' }));
@@ -397,6 +448,7 @@
     const pt = currentPt();
     sizeSel.value = FONT_SIZES.includes(Number(pt)) ? pt : '';
     if (famSel && document.activeElement !== famSel) famSel.value = currentFamily();
+    if (lineSel && document.activeElement !== lineSel) lineSel.value = currentLineHeight();
   });
 
   function saveSelection() { const s = getSelection(); return s.rangeCount ? s.getRangeAt(0).cloneRange() : null; }

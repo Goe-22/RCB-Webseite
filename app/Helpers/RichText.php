@@ -117,7 +117,7 @@ final class RichText
         $found = [];
         $style = strtolower($node->getAttribute('style'));
         foreach (preg_split('/\s+/', $node->getAttribute('class')) ?: [] as $c) {
-            if (preg_match('/^rcb-(al-(left|center|right)|c-(red|blue|green|gray)|fs-(s|l|xl|8|9|10|11|12|14|16|18|20|24|28|32|36)|ff-(arial|verdana|trebuchet|georgia|times|courier)|hl-(yellow|green|blue))$/', $c)) {
+            if (preg_match('/^rcb-(al-(left|center|right)|c-(red|blue|green|gray)|fs-(s|l|xl|8|9|10|11|12|14|16|18|20|24|28|32|36)|ff-(arial|verdana|trebuchet|georgia|times|courier)|hl-(yellow|green|blue)|lh-(10|115|15|20|25))$/', $c)) {
                 $found[] = $c;
             }
         }
@@ -126,18 +126,22 @@ final class RichText
             if (preg_match('/text-align:\s*(left|center|right)/', $style, $m)) {
                 $align = $m[1];
             }
+            $lineHeight = array_values(array_filter($found, static fn($c) => str_starts_with($c, 'rcb-lh-')));
             $found = array_filter($found, static fn($c) => str_starts_with($c, 'rcb-al-'));
             if (in_array($align, ['center', 'right'], true)) {
                 $found = ['rcb-al-' . $align];
             } elseif ($align === 'left') {
                 $found = [];
             }
+            if ($lineHeight) {
+                $found[] = $lineHeight[0];
+            }
             return implode(' ', $found);
         }
         if ($tag !== 'span') {
             return '';
         }
-        $found = array_filter($found, static fn($c) => !str_starts_with($c, 'rcb-al-'));
+        $found = array_filter($found, static fn($c) => !str_starts_with($c, 'rcb-al-') && !str_starts_with($c, 'rcb-lh-'));
         $color = '';
         if ($original === 'font') {
             $color = strtolower($node->getAttribute('color'));

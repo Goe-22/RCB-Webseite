@@ -949,3 +949,7 @@ button,input,textarea,select{font:inherit}
 .rcb-ff-arial{font-family:Arial,Helvetica,sans-serif}.rcb-ff-verdana{font-family:Verdana,Geneva,sans-serif}.rcb-ff-trebuchet{font-family:"Trebuchet MS",Tahoma,sans-serif}.rcb-ff-georgia{font-family:Georgia,"Times New Roman",serif}.rcb-ff-times{font-family:"Times New Roman",Times,serif}.rcb-ff-courier{font-family:"Courier New",Courier,monospace}
 .rcb-hl-yellow{background:#fff176;color:#111}.rcb-hl-green{background:#b9f6ca;color:#111}.rcb-hl-blue{background:#b3e5fc;color:#111}
 .rcb-hl-yellow,.rcb-hl-green,.rcb-hl-blue{padding:0 .1em;border-radius:2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+
+/* Zeilenabstand aus dem Editor */
+.rcb-lh-10{line-height:1.2!important}.rcb-lh-115{line-height:1.38!important}.rcb-lh-15{line-height:1.8!important}.rcb-lh-20{line-height:2.4!important}.rcb-lh-25{line-height:3!important}
+.rcb-lh-10 *,.rcb-lh-115 *,.rcb-lh-15 *,.rcb-lh-20 *,.rcb-lh-25 *{line-height:inherit!important}
