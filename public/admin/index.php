@@ -433,8 +433,10 @@ function admin_self_update(string $publicRoot, string $ref): array {
     };
     $rm($work);
     if (!mkdir($work, 0750, true) && !is_dir($work)) { throw new RuntimeException('Arbeitsordner konnte nicht angelegt werden.'); }
+    $remote = admin_code_remote($ref, 15);
+    $sha = $remote['sha'] ?? '';
     $ctx = stream_context_create(['http' => ['timeout' => 90, 'follow_location' => 1, 'user_agent' => 'RCB-Update']]);
-    $zipData = @file_get_contents('https://codeload.github.com/Goe-22/RCB-Webseite/zip/' . str_replace('%2F', '/', rawurlencode($ref)), false, $ctx);
+    $zipData = @file_get_contents('https://codeload.github.com/Goe-22/RCB-Webseite/zip/' . ($sha !== '' ? $sha : str_replace('%2F', '/', rawurlencode($ref))), false, $ctx);
     if ($zipData === false || strlen($zipData) < 1000) { $rm($work); throw new RuntimeException('Download von GitHub fehlgeschlagen.'); }
     file_put_contents("$work/code.zip", $zipData);
     $zip = new ZipArchive();
@@ -470,7 +472,32 @@ function admin_self_update(string $publicRoot, string $ref): array {
     }
     $rm($work);
     if (function_exists('opcache_reset')) { @opcache_reset(); }
-    return ['count' => $count, 'backup' => $backupName];
+    return ['count' => $count, 'backup' => $backupName, 'sha' => $sha, 'date' => (string)($remote['date'] ?? '')];
+}
+/** Neuesten Programmstand auf GitHub abfragen: ['sha' => …, 'date' => …, 'message' => …] oder [] bei Fehler. */
+function admin_code_remote(string $ref, int $timeout = 4): array {
+    $ctx = stream_context_create(['http' => ['timeout' => $timeout, 'user_agent' => 'RCB-Update', 'header' => "Accept: application/vnd.github+json\r\n"]]);
+    $json = @file_get_contents('https://api.github.com/repos/Goe-22/RCB-Webseite/commits/' . str_replace('%2F', '/', rawurlencode($ref)), false, $ctx);
+    $data = is_string($json) ? json_decode($json, true) : null;
+    if (!is_array($data) || empty($data['sha'])) { return []; }
+    return ['sha' => (string)$data['sha'], 'date' => (string)($data['commit']['committer']['date'] ?? ''), 'message' => strtok((string)($data['commit']['message'] ?? ''), "\n") ?: ''];
+}
+/** Prüfen, ob auf GitHub ein neuerer Stand liegt (Ergebnis 5 Minuten zwischengespeichert). */
+function admin_code_status(PDO $db, string $ref, bool $force = false): array {
+    $installed = admin_setting($db, 'code_version', '');
+    $checked = (int)admin_setting($db, 'code_remote_checked', '0');
+    $cached = json_decode(admin_setting($db, 'code_remote', '{}'), true) ?: [];
+    if ($force || time() - $checked > 300) {
+        $fresh = admin_code_remote($ref);
+        if ($fresh) { $cached = $fresh; admin_set_setting($db, 'code_remote', json_encode($fresh, JSON_UNESCAPED_UNICODE)); }
+        admin_set_setting($db, 'code_remote_checked', (string)time());
+    }
+    return ['installed' => $installed, 'installed_date' => admin_setting($db, 'code_version_date', ''), 'remote' => $cached,
+        'available' => !empty($cached['sha']) && $cached['sha'] !== $installed];
+}
+function admin_format_git_date(string $iso): string {
+    $ts = strtotime($iso);
+    return $ts ? date('d.m.Y, H:i', $ts) . ' Uhr' : '';
 }
 function admin_area_for_action(string $action): string {
     $map = ['save_event'=>'events','save_event_settings'=>'events','delete_event'=>'events','save_track'=>'tracks','delete_track'=>'tracks','save_page'=>'pages','delete_page'=>'pages','save_sponsor'=>'sponsors','delete_sponsor'=>'sponsors','upload_media'=>'media','delete_media'=>'media','save_result'=>'results','delete_result'=>'results','save_news'=>'news','delete_news'=>'news','save_settings'=>'settings','toggle_user'=>'users','delete_user'=>'users','backup_export'=>'backup','self_update'=>'backup','page_visibility'=>'pages','page_move'=>'pages','rule_class_add'=>'reglement','rule_class_move'=>'reglement','rule_class_toggle'=>'reglement','rule_class_delete'=>'reglement','delete_site_update'=>'news','custom_page_add'=>'pages','custom_page_menu'=>'pages','clear_site_updates'=>'news','toggle_auto_updates'=>'news','create_invite'=>'users','save_membership'=>'membership','save_design'=>'design','save_notify'=>'dashboard','reset_design'=>'design','request_status'=>'requests','request_delete'=>'requests','file_upload'=>'files','file_delete'=>'files','file_toggle'=>'files','file_move'=>'files','update_user'=>'users','create_reset_link'=>'users','revoke_token'=>'users'];
@@ -982,8 +1009,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($ref === '') { $ref = 'zusammenfuehrung-server-stand'; }
                 if (!preg_match('#^[A-Za-z0-9._/-]{1,80}$#', $ref) || str_contains($ref, '..')) { throw new RuntimeException('Ungültiger Stand.'); }
                 $result = admin_self_update($publicRoot, $ref);
+                if ($result['sha'] !== '') {
+                    admin_set_setting($db, 'code_version', $result['sha']);
+                    admin_set_setting($db, 'code_version_date', $result['date']);
+                }
                 log_action($db, $uid, 'self_update', 'Stand ' . $ref . ': ' . $result['count'] . ' Dateien, Sicherung ' . $result['backup']);
-                redirect_to('backup', 'Update eingespielt: ' . $result['count'] . ' Dateien aktualisiert. Sicherung: ' . $result['backup']);
+                $back = post_string('return', 20) === 'dashboard' ? 'dashboard' : 'backup';
+                redirect_to($back, 'Update eingespielt: ' . $result['count'] . ' Dateien aktualisiert. Die Webseite ist jetzt auf dem neuesten Stand.');
             }
             if ($action === 'save_notify') {
                 if (($currentUser['role'] ?? '') !== 'superadmin') { throw new RuntimeException('Keine Berechtigung.'); }
@@ -1741,6 +1773,11 @@ endforeach; ?>
 <?php if ($page === 'dashboard'): ?>
 <div class="page-head"><div><p class="eyebrow">Übersicht</p><h1>Willkommen, <?= h(trim((string)($currentUser['display_name'] ?? '')) !== '' ? $currentUser['display_name'] : $currentUser['username']) ?>!</h1><p>Hier verwaltest du die Inhalte der RC Bande Zwickau.</p></div></div>
 <?php if (admin_can($currentUser, 'requests')) { $newRequests = (int)$db->query("SELECT COUNT(*) FROM membership_requests WHERE status = 'neu'")->fetchColumn(); if ($newRequests > 0): ?><div class="notice"><a href="<?= h($script) ?>?page=requests"><strong><?= $newRequests ?> neue<?= $newRequests === 1 ? 'r' : '' ?> Mitgliedsantr<?= $newRequests === 1 ? 'ag' : 'äge' ?></strong> ansehen →</a></div><?php endif; } ?>
+<?php if (($currentUser['role'] ?? '') === 'superadmin'): $codeStatus = admin_code_status($db, 'zusammenfuehrung-server-stand', isset($_GET['pruefen'])); ?>
+<section class="card update-card<?= $codeStatus['available'] ? ' update-ready' : '' ?>"><div><h2><?= $codeStatus['available'] ? '🔄 Neues Webseiten-Update bereit' : ($codeStatus['installed'] === '' ? '⟳ Webseiten-Update' : '✓ Webseite ist auf dem neuesten Stand') ?></h2>
+<p class="muted"><?php if ($codeStatus['available']): ?>Neue Programm-Änderungen<?= !empty($codeStatus['remote']['date']) ? ' vom ' . h(admin_format_git_date((string)$codeStatus['remote']['date'])) : '' ?><?= !empty($codeStatus['remote']['message']) ? ': „' . h((string)$codeStatus['remote']['message']) . '“' : '' ?>. Ein Klick spielt sie ein – Inhalte, Bilder und Videos bleiben unverändert.<?php elseif ($codeStatus['installed'] !== ''): ?>Eingespielter Stand: <?= h(admin_format_git_date($codeStatus['installed_date'])) ?>. <a href="<?= h($script) ?>?page=dashboard&amp;pruefen=1">Jetzt prüfen</a><?php else: ?>Der Stand wurde noch nie über diesen Knopf eingespielt. <a href="<?= h($script) ?>?page=dashboard&amp;pruefen=1">Jetzt prüfen</a><?php endif; ?></p></div>
+<form method="post" data-confirm="Jetzt das Webseiten-Update einspielen? Inhalte, Bilder und Videos bleiben unverändert."><input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="self_update"><input type="hidden" name="ref" value="zusammenfuehrung-server-stand"><input type="hidden" name="return" value="dashboard"><button type="submit"<?= $codeStatus['available'] || $codeStatus['installed'] === '' ? '' : ' class="secondary"' ?>>⟳ Update einspielen</button></form></section>
+<?php endif; ?>
 <?php if (trim((string)($currentUser['email'] ?? '')) === ''): ?><div class="alert" role="alert">Für deinen Zugang ist noch keine E-Mail-Adresse hinterlegt. Bitte unten unter „Mein Zugang“ eintragen – sonst funktioniert „Passwort vergessen“ nicht.</div><?php endif; ?>
 <div class="grid"><?php foreach (['events'=>'Termine','tracks'=>'Strecken','pages'=>'Seiten','sponsors'=>'Sponsoren','news'=>'Neuigkeiten','users'=>'Benutzer'] as $key=>$label): if (!admin_can($currentUser, $key)) { continue; } ?><a class="card" href="<?= h($script) ?>?page=<?= h($key) ?>"><div class="stat"><?= (int)$counts[$key] ?></div><div class="stat-label"><?= h($label) ?> angelegt</div></a><?php endforeach; ?></div>
 <div class="tiles"><?php foreach (['news'=>['📰','Neuigkeiten','Vereinsmeldungen erstellen und veröffentlichen.'],'events'=>['📅','Termine','Veranstaltungen anlegen und bearbeiten.'],'reglement'=>['📋','Reglement','Regelwerk und Klassen pflegen.'],'pages'=>['📄','Vereinsseiten','Texte und Veröffentlichungsstatus verwalten.'],'media'=>['🖼️','Bilder & Videos','Bilder und Clips hochladen und verwalten.'],'requests'=>['✉️','Mitgliedsanträge','Online-Aufnahmeanträge und Änderungsmeldungen.'],'files'=>['📎','Dateien','Anträge, Satzung und andere Dokumente auf den passenden Seiten anbieten.'],'results'=>['🏆','Ergebnisse','Rennberichte veröffentlichen.'],'sponsors'=>['🤝','Sponsoren','Sponsoren und Weblinks eintragen.'],'membership'=>['🪪','Mitgliedschaft','Aufnahmeantrag, Beiträge, Ordnungen und Bankverbindung pflegen.'],'tracks'=>['🏁','Strecken','Onroad- und Offroad-Strecken pflegen.'],'design'=>['🎨','Design','Farben, Schriftgröße, Hintergründe und Abschnitte der Seiten.'],'users'=>['🔐','Benutzer','Adminzugänge verwalten.'],'settings'=>['⚙️','Einstellungen','Name, Kontakt, Wartungsmodus und Live-Anzeige.'],'backup'=>['⬇️','Datenbank-Backup','SQL-Export der Plattformdaten herunterladen.']] as $key=>$tile): if (!admin_can($currentUser, $key)) { continue; } ?><a class="tile" href="<?= h($script) ?>?page=<?= h($key) ?>"><div class="tile-icon"><?= $tile[0] ?></div><h2><?= h($tile[1]) ?></h2><p><?= h($tile[2]) ?></p></a><?php endforeach; ?></div>

@@ -49,8 +49,14 @@ document.addEventListener('click', (event) => {
 // Galerie: Bild per Klick groß anzeigen (nicht im Bearbeiten-Modus)
 document.addEventListener('click', (event) => {
   if (document.body.classList.contains('rcb-editing')) return;
-  const img = event.target.closest('.rcb-gallery-img');
+  let img = event.target.closest('.rcb-gallery-img');
   const clip = event.target.closest('.rcb-gallery-video');
+  // Links im Text, die auf ein Bild zeigen, ebenfalls groß anzeigen statt die Seite zu verlassen.
+  const imgLink = !img && !clip ? event.target.closest('a[href^="/uploads/"]') : null;
+  if (imgLink && /\.(jpe?g|png|webp|gif)(#.*)?$/i.test(imgLink.getAttribute('href'))) {
+    event.preventDefault();
+    img = { currentSrc: imgLink.getAttribute('href').replace(/#.*$/, ''), alt: imgLink.textContent.trim() };
+  }
   if (!img && !clip) return;
   const box = document.createElement('div');
   box.className = 'rcb-lightbox';

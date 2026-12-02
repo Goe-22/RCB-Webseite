@@ -277,7 +277,7 @@ function rcb_header(string $active = 'home'): void
     echo '<meta name="description" content="' . rcb_h(rcb_setting('site_description', 'RC-Modellsport in Zwickau')) . '">';
     echo '<link rel="stylesheet" href="/assets/css/style.css?v=' . rcb_asset_version('css/style.css') . '">';
     echo '<style id="rcb-design">' . rcb_design_css(rcb_design(), (string)$GLOBALS['rcb_page_key']) . '</style>';
-    echo '<script src="/assets/js/site.js" defer></script>';
+    echo '<script src="/assets/js/site.js?v=' . rcb_asset_version('js/site.js') . '" defer></script>';
     if ($editor) {
         echo '<meta name="rcb-csrf" content="' . rcb_h($editor['csrf']) . '">';
         $editorPages = [];
@@ -297,6 +297,21 @@ function rcb_header(string $active = 'home'): void
                 $editorPages[] = ['/reglement.php?klasse=' . rawurlencode((string)$class['key']), 'Reglement – ' . (string)($class['title'] ?? $class['key']) . (empty($class['published']) ? ' (verborgen)' : '')];
             }
         }
+        // Ziele für Links im Text: alle Seiten, Reglement-Klassen und veröffentlichte Dokumente.
+        $linkTargets = ['Seiten' => [], 'Reglement' => [], 'Dokumente' => []];
+        foreach ($allPages as $slug => $pg) {
+            $linkTargets['Seiten'][] = [$pg[1], $pg[0]];
+        }
+        foreach (rcb_custom_pages() as $row) {
+            $linkTargets['Seiten'][] = ['/seite.php?slug=' . rawurlencode((string)$row['slug']), (string)$row['title']];
+        }
+        foreach (rcb_rule_classes(rcb_setting('reglement_klassen', '')) as $class) {
+            $linkTargets['Reglement'][] = ['/reglement.php?klasse=' . rawurlencode((string)$class['key']), (string)($class['title'] ?? $class['key'])];
+        }
+        foreach (rcb_rows('SELECT title, path FROM files WHERE published = 1 ORDER BY title') as $file) {
+            $linkTargets['Dokumente'][] = [(string)$file['path'], (string)$file['title']];
+        }
+        echo '<script type="application/json" id="rcb-link-targets">' . json_encode($linkTargets, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . '</script>';
         echo '<script type="application/json" id="rcb-pages">' . json_encode($editorPages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . '</script>';
         echo '<link rel="stylesheet" href="/assets/css/editor.css?v=' . rcb_asset_version('css/editor.css') . '">';
         echo '<script src="/assets/js/editor.js?v=' . rcb_asset_version('js/editor.js') . '" data-mode="' . rcb_h($editor['mode']) . '" data-scope="' . rcb_h($editor['scope']) . '" defer></script>';

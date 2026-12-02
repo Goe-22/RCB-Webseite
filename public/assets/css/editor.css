@@ -91,3 +91,11 @@ body.rcb-previewing a:not(.rcb-ed-btn), body.rcb-previewing button:not(.rcb-ed-b
 .rcb-ed-format button.rcb-ed-s { text-decoration: line-through; }
 .rcb-ed-format button.rcb-ed-marker { color: #111; font-weight: 800; border: 2px solid #3a3c44; }
 .rcb-ed-format button.rcb-ed-marker-none { background: #fff; color: #111; text-decoration: line-through; }
+
+.rcb-ed-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.rcb-ed-tabs button { padding: 8px 12px; border: 1px solid #3a3c44; border-radius: 8px; background: #2a2c33; color: #fff; font: 700 13px system-ui, sans-serif; cursor: pointer; }
+.rcb-ed-tabs button.active { background: #d71920; border-color: #d71920; }
+.rcb-ed-pane { padding: 12px; border: 1px solid #3a3c44; border-radius: 10px; background: #111216; }
+.rcb-ed-input { width: 100%; box-sizing: border-box; height: 38px; padding: 0 10px; border: 1px solid #3a3c44; border-radius: 8px; background: #23252b; color: #fff; font: 14px system-ui, sans-serif; }
+.rcb-ed-pick button.rcb-ed-picked { outline: 3px solid #d71920; outline-offset: 2px; }
+.rcb-ed-btn:disabled { opacity: .5; cursor: not-allowed; }

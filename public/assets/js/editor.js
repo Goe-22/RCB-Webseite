@@ -23,7 +23,7 @@
   /* ---------- Werkzeugleiste oben ---------- */
   const status = el('span', { class: 'rcb-ed-status', text: MODE === 'edit' ? 'Klicke auf markierte Texte oder Bilder, um sie zu ändern.' : 'So sieht die Seite nach dem Veröffentlichen aus.' });
   const draftInfo = el('span', { class: 'rcb-ed-draft', hidden: 'hidden' });
-  const saveBtn = el('button', { type: 'button', class: 'rcb-ed-btn rcb-ed-primary', text: 'Entwurf speichern', disabled: 'disabled', title: 'Speichert die Änderungen als Entwurf – noch nicht online (Strg+S)', onclick: () => save() });
+  const saveBtn = el('button', { type: 'button', class: 'rcb-ed-btn rcb-ed-primary', text: 'Jetzt speichern', disabled: 'disabled', title: 'Änderungen werden automatisch als Entwurf gespeichert. Hiermit sofort speichern (Strg+S) – noch nicht online.', onclick: () => save() });
   const publishBtn = el('button', { type: 'button', class: 'rcb-ed-btn rcb-ed-publish', text: '⬆ Veröffentlichen', title: 'Alle Entwurfsänderungen online stellen', onclick: publish });
   const discardBtn = el('button', { type: 'button', class: 'rcb-ed-btn', text: 'Entwurf verwerfen', title: 'Alle gespeicherten, noch nicht veröffentlichten Änderungen löschen', onclick: discardDraft });
   const SCOPE = document.currentScript?.dataset.scope || 'all';
@@ -128,8 +128,9 @@
     try { await post('discard_drafts'); dirty.clear(); location.reload(); } catch (err) { setStatus(err.message, 'error'); }
   }
 
-  function go(url) {
-    if (dirty.size && !confirm('Es gibt ungespeicherte Änderungen. Trotzdem die Seite wechseln?')) { pageSelect.value = here; return; }
+  async function go(url) {
+    // Offene Änderungen vor dem Seitenwechsel automatisch als Entwurf sichern.
+    if (dirty.size && !(await save()) && !confirm('Die letzten Änderungen konnten nicht gespeichert werden. Trotzdem die Seite wechseln?')) { pageSelect.value = here; return; }
     dirty.clear();
     location.href = url + (url.includes('?') ? '&' : '?') + MODE_PARAM;
   }
@@ -139,7 +140,8 @@
     dirty.set(key, { type, value });
     saveBtn.disabled = false;
     publishBtn.disabled = false;
-    setStatus(dirty.size + (dirty.size === 1 ? ' ungespeicherte Änderung' : ' ungespeicherte Änderungen'), 'dirty');
+    setStatus('Änderung wird gleich automatisch gespeichert …', 'dirty');
+    if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
   }
 
   if (MODE === 'edit') {
@@ -295,7 +297,7 @@
     ['x₂', 'Tiefgestellt', () => document.execCommand('subscript')],
     ['•', 'Aufzählung', () => document.execCommand('insertUnorderedList')],
     ['1.', 'Nummerierte Liste', () => document.execCommand('insertOrderedList')],
-    ['🔗', 'Link einfügen', () => { const url = prompt('Adresse des Links (z. B. https://… oder /termine.php):'); if (url) document.execCommand('createLink', false, url.trim()); }],
+    ['🔗', 'Link einfügen oder ändern', () => openLinkDialog(), true],
     ['🖼', 'Bild einfügen', () => { const saved = saveSelection(); openImagePicker((url) => { restoreSelection(saved); document.execCommand('insertImage', false, url); richChanged(activeRich); }); }],
     ['―', 'Trennlinie einfügen', () => document.execCommand('insertHorizontalRule')],
     ['⌫', 'Formatierung entfernen', () => { clearStyleSpans(activeRich); document.execCommand('removeFormat'); document.execCommand('unlink'); }],
@@ -535,6 +537,122 @@
 
   const modal = el('div', { class: 'rcb-ed-modal', hidden: 'hidden', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Bild auswählen' });
   document.body.append(modal);
+  // Link-Dialog: Ziel wählen (Seite der Homepage, Internetseite, Bild, Dokument, E-Mail).
+  let LINK_TARGETS = {};
+  try { LINK_TARGETS = JSON.parse(document.getElementById('rcb-link-targets')?.textContent || '{}'); } catch (e) { LINK_TARGETS = {}; }
+  function openLinkDialog() {
+    const root = activeRich;
+    if (!root) return;
+    const saved = saveSelection();
+    const selText = saved ? saved.toString().trim() : '';
+    let node = saved ? saved.commonAncestorContainer : null;
+    if (node && node.nodeType === 3) node = node.parentElement;
+    const existing = node && node.closest('a') && root.contains(node.closest('a')) ? node.closest('a') : null;
+    const oldHref = existing ? existing.getAttribute('href') || '' : '';
+    const close = () => { modal.hidden = true; };
+    let chosen = { url: '', label: '' };
+    const preview = el('p', { class: 'rcb-ed-hint', text: 'Noch kein Ziel gewählt.' });
+    const choose = (url, label) => { chosen = { url, label }; preview.textContent = 'Ziel: ' + label + (label !== url ? '  (' + url + ')' : ''); okBtn.disabled = !url; };
+    const textInput = el('input', { type: 'text', class: 'rcb-ed-input', placeholder: 'Angezeigter Text (leer = Name des Ziels)', value: existing ? existing.textContent : selText });
+    // Bereiche
+    const panes = {};
+    // 1) Seite der Homepage
+    const siteSel = el('select', { class: 'rcb-ed-input' });
+    siteSel.append(el('option', { value: '', text: '– Seite auswählen –' }));
+    Object.entries(LINK_TARGETS).forEach(([group, items]) => {
+      if (!items || !items.length || group === 'Dokumente') return;
+      const og = el('optgroup', { label: group });
+      items.forEach(([url, name]) => og.append(el('option', { value: url, text: (group === 'Reglement' ? 'Reglement – ' : '') + name })));
+      siteSel.append(og);
+    });
+    siteSel.addEventListener('change', () => choose(siteSel.value, siteSel.selectedOptions[0]?.text.replace(/^Reglement – /, '') || ''));
+    panes.site = el('div', {}, [el('p', { class: 'rcb-ed-hint', text: 'Verlinkt auf eine Seite dieser Webseite, z. B. Termine oder eine Reglement-Klasse.' }), siteSel]);
+    // 2) Internetseite
+    const webInput = el('input', { type: 'url', class: 'rcb-ed-input', placeholder: 'z. B. www.myrcm.ch oder https://…' });
+    webInput.addEventListener('input', () => {
+      let v = webInput.value.trim();
+      if (v && !/^https?:\/\//i.test(v)) v = 'https://' + v;
+      choose(/^https?:\/\/[^\s.]+\.[^\s]+$/i.test(v) ? v : '', v.replace(/^https?:\/\//i, ''));
+    });
+    panes.web = el('div', {}, [el('p', { class: 'rcb-ed-hint', text: 'Adresse einer anderen Internetseite. Sie öffnet sich für Besucher in einem neuen Fenster.' }), webInput]);
+    // 3) Bild
+    const grid = el('div', { class: 'rcb-ed-grid', text: 'Bilder werden geladen …' });
+    panes.image = el('div', {}, [el('p', { class: 'rcb-ed-hint', text: 'Ein Klick auf den Link zeigt das Bild groß an. Neue Bilder lädst du unter „Bilder & Videos“ im Admin oder über 🖼 hoch.' }), grid]);
+    let imagesLoaded = false;
+    const loadImages = () => {
+      if (imagesLoaded) return; imagesLoaded = true;
+      fetch(adminUrl + '?page=mediajson', { credentials: 'same-origin' }).then((r) => r.json()).then((items) => {
+        grid.textContent = '';
+        if (!items.length) grid.textContent = 'Noch keine Bilder vorhanden.';
+        items.forEach((it) => {
+          const btn = el('button', { type: 'button', title: it.title || it.url }, [el('img', { src: it.url, alt: it.title || '' })]);
+          btn.addEventListener('click', () => { grid.querySelectorAll('.rcb-ed-picked').forEach((x) => x.classList.remove('rcb-ed-picked')); btn.classList.add('rcb-ed-picked'); choose(it.url, 'Bild „' + (it.title || it.url.split('/').pop()) + '“'); });
+          grid.append(el('div', { class: 'rcb-ed-pick' }, [btn]));
+        });
+      }).catch(() => { grid.textContent = 'Bilder konnten nicht geladen werden.'; });
+    };
+    // 4) Dokument
+    const docSel = el('select', { class: 'rcb-ed-input' });
+    docSel.append(el('option', { value: '', text: (LINK_TARGETS.Dokumente || []).length ? '– Dokument auswählen –' : 'Noch keine Dokumente unter „Dateien“ im Admin' }));
+    (LINK_TARGETS.Dokumente || []).forEach(([url, name]) => docSel.append(el('option', { value: url, text: name })));
+    docSel.addEventListener('change', () => choose(docSel.value, docSel.selectedOptions[0]?.text || ''));
+    panes.doc = el('div', {}, [el('p', { class: 'rcb-ed-hint', text: 'PDFs und andere Dateien aus „Dateien“ im Admin, z. B. Aufnahmeantrag oder Satzung.' }), docSel]);
+    // 5) E-Mail
+    const mailInput = el('input', { type: 'email', class: 'rcb-ed-input', placeholder: 'name@beispiel.de' });
+    mailInput.addEventListener('input', () => { const v = mailInput.value.trim(); choose(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? 'mailto:' + v : '', v); });
+    panes.mail = el('div', {}, [el('p', { class: 'rcb-ed-hint', text: 'Ein Klick öffnet das E-Mail-Programm des Besuchers.' }), mailInput]);
+
+    const tabs = [['site', '🏠 Seite der Homepage'], ['web', '🌐 Internetseite'], ['image', '🖼 Bild'], ['doc', '📎 Dokument'], ['mail', '✉ E-Mail']];
+    const tabBar = el('div', { class: 'rcb-ed-tabs', role: 'tablist' });
+    const paneBox = el('div', { class: 'rcb-ed-pane' });
+    const show = (key) => {
+      tabBar.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.key === key));
+      paneBox.innerHTML = ''; paneBox.append(panes[key]);
+      choose('', ''); preview.textContent = 'Noch kein Ziel gewählt.';
+      if (key === 'image') loadImages();
+      const f = panes[key].querySelector('input,select'); if (f) setTimeout(() => f.focus(), 30);
+    };
+    tabs.forEach(([key, label]) => { const b = el('button', { type: 'button', role: 'tab', text: label }); b.dataset.key = key; b.addEventListener('click', () => show(key)); tabBar.append(b); });
+    const okBtn = el('button', { type: 'button', class: 'rcb-ed-btn rcb-ed-primary', text: 'Link übernehmen' });
+    okBtn.disabled = true;
+    okBtn.addEventListener('click', () => {
+      if (!chosen.url) return;
+      root.focus(); restoreSelection(saved); snapshot(root);
+      const text = textInput.value.trim() || chosen.label || chosen.url;
+      if (existing) {
+        existing.setAttribute('href', chosen.url);
+        if (text !== existing.textContent) existing.textContent = text;
+      } else if (selText && text === selText) {
+        document.execCommand('createLink', false, chosen.url);
+      } else {
+        const a = document.createElement('a'); a.href = chosen.url; a.textContent = text;
+        document.execCommand('insertHTML', false, a.outerHTML);
+      }
+      sealSnapshot(root); richChanged(root); close();
+    });
+    const actions = el('div', { class: 'rcb-crop-tools' }, [okBtn]);
+    if (existing) actions.append(el('button', { type: 'button', class: 'rcb-ed-btn', text: 'Link entfernen', onclick: () => { root.focus(); snapshot(root); existing.replaceWith(...existing.childNodes); sealSnapshot(root); richChanged(root); close(); } }));
+    actions.append(el('button', { type: 'button', class: 'rcb-ed-btn', text: 'Abbrechen', onclick: close }));
+    modal.innerHTML = '';
+    modal.append(el('div', { class: 'rcb-ed-modal-box' }, [
+      el('div', { class: 'rcb-ed-modal-head' }, [el('h2', { text: existing ? 'Link ändern' : 'Link einfügen' }), el('button', { type: 'button', class: 'rcb-ed-btn', text: 'Schließen', onclick: close })]),
+      el('h3', { text: 'Was soll verlinkt werden?' }), tabBar, paneBox,
+      el('h3', { text: 'Angezeigter Text' }), textInput, preview, actions,
+    ]));
+    modal.hidden = false;
+    modal.onclick = (e) => { if (e.target === modal) close(); };
+    // Vorhandenen Link vorbelegen
+    let start = 'site';
+    if (oldHref.startsWith('mailto:')) { start = 'mail'; } else if (/^https?:/i.test(oldHref)) { start = 'web'; } else if (oldHref.startsWith('/uploads/')) { start = (LINK_TARGETS.Dokumente || []).some(([u]) => u === oldHref) ? 'doc' : 'image'; }
+    show(start);
+    if (oldHref) {
+      if (start === 'site') { siteSel.value = oldHref; if (siteSel.value === oldHref) siteSel.dispatchEvent(new Event('change')); }
+      if (start === 'web') { webInput.value = oldHref; webInput.dispatchEvent(new Event('input')); }
+      if (start === 'doc') { docSel.value = oldHref; docSel.dispatchEvent(new Event('change')); }
+      if (start === 'mail') { mailInput.value = oldHref.replace(/^mailto:/, ''); mailInput.dispatchEvent(new Event('input')); }
+      if (start === 'image') choose(oldHref, 'bisheriges Bild');
+    }
+  }
   function openImagePicker(onPick, onReset, isGallery, currentUrl) {
     modal.innerHTML = '';
     const grid = el('div', { class: 'rcb-ed-grid', text: 'Bilder werden geladen …' });
@@ -746,24 +864,41 @@
   }
 
   /* ---------- Entwurf speichern ---------- */
+  let saving = null;
   async function save() {
+    if (saving) { await saving; }
     if (!dirty.size) return true;
+    clearTimeout(autoTimer);
     saveBtn.disabled = true;
     setStatus('Entwurf wird gespeichert …');
     const blocks = {};
     dirty.forEach((v, k) => { blocks[k] = v; });
-    try {
-      const data = await post('save_blocks', { blocks: JSON.stringify(blocks) });
-      dirty.clear();
-      showPending(data.pending ?? pending);
-      setStatus('Entwurf gespeichert ✓ – noch nicht online. Zum Online-Stellen „Veröffentlichen“ klicken.', 'ok');
-      return true;
-    } catch (err) {
-      saveBtn.disabled = false;
-      setStatus(err.message, 'error');
-      return false;
-    }
+    const run = (async () => {
+      try {
+        const data = await post('save_blocks', { blocks: JSON.stringify(blocks) });
+        // Nur das als gespeichert abhaken, was sich während des Speicherns nicht weiter geändert hat.
+        Object.entries(blocks).forEach(([k, v]) => { const now = dirty.get(k); if (now && now.value === v.value && now.type === v.type) dirty.delete(k); });
+        showPending(data.pending ?? pending);
+        if (dirty.size) { saveBtn.disabled = false; scheduleAutoSave(); }
+        else setStatus('Automatisch gespeichert ✓ ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' – noch nicht online. Zum Online-Stellen „Veröffentlichen“ klicken.', 'ok');
+        return true;
+      } catch (err) {
+        saveBtn.disabled = false;
+        setStatus(err.message + ' – wird gleich erneut versucht.', 'error');
+        autoTimer = setTimeout(() => save(), 15000);
+        return false;
+      }
+    })();
+    saving = run;
+    const ok = await run;
+    saving = null;
+    return ok;
   }
+  // Entwurf automatisch speichern: 2 Sekunden nach der letzten Änderung, beim Verlassen der Seite und beim Wechsel in eine andere App.
+  let autoTimer = null;
+  function scheduleAutoSave() { clearTimeout(autoTimer); autoTimer = setTimeout(() => save(), 2000); }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty.size) save(); });
+  window.addEventListener('pagehide', () => { if (dirty.size) save(); });
   window.addEventListener('beforeunload', (e) => { if (dirty.size) { e.preventDefault(); e.returnValue = ''; } });
 
   /* ---------- Links: im Bearbeitungsmodus bleiben, Klicks in Textfeldern nicht folgen ---------- */
