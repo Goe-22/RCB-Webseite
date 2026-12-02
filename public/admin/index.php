@@ -417,8 +417,63 @@ function admin_draft_banner(PDO $db, string $returnPage, string $previewUrl, boo
         . '<a class="button secondary" href="' . h($previewUrl) . '" target="_blank" rel="noopener">Entwurf ansehen</a>'
         . '<form method="post" data-confirm="Alle unveröffentlichten Änderungen verwerfen?">' . $hidden . '<input type="hidden" name="action" value="discard_drafts"><button class="danger" type="submit">Entwurf verwerfen</button></form></div></section>';
 }
+/**
+ * Programmstand der Webseite direkt von GitHub holen und einspielen (nur Programmdateien, keine Uploads, keine Konfiguration).
+ * Vorher wird eine ZIP-Sicherung der bisherigen Dateien unter storage/backups angelegt.
+ */
+function admin_self_update(string $publicRoot, string $ref): array {
+    if (!class_exists('ZipArchive')) { throw new RuntimeException('ZipArchive fehlt auf dem Server.'); }
+    @set_time_limit(170);
+    $root = dirname($publicRoot);
+    $work = $root . '/storage/update-tmp';
+    $rm = static function (string $dir) use (&$rm): void {
+        if (!is_dir($dir)) { return; }
+        foreach (array_diff(scandir($dir) ?: [], ['.', '..']) as $e) { is_dir("$dir/$e") && !is_link("$dir/$e") ? $rm("$dir/$e") : @unlink("$dir/$e"); }
+        @rmdir($dir);
+    };
+    $rm($work);
+    if (!mkdir($work, 0750, true) && !is_dir($work)) { throw new RuntimeException('Arbeitsordner konnte nicht angelegt werden.'); }
+    $ctx = stream_context_create(['http' => ['timeout' => 90, 'follow_location' => 1, 'user_agent' => 'RCB-Update']]);
+    $zipData = @file_get_contents('https://codeload.github.com/Goe-22/RCB-Webseite/zip/' . str_replace('%2F', '/', rawurlencode($ref)), false, $ctx);
+    if ($zipData === false || strlen($zipData) < 1000) { $rm($work); throw new RuntimeException('Download von GitHub fehlgeschlagen.'); }
+    file_put_contents("$work/code.zip", $zipData);
+    $zip = new ZipArchive();
+    if ($zip->open("$work/code.zip") !== true) { $rm($work); throw new RuntimeException('Die heruntergeladene Datei ist kein gültiges ZIP.'); }
+    $zip->extractTo("$work/x");
+    $zip->close();
+    $dirs = array_values(array_diff(scandir("$work/x") ?: [], ['.', '..']));
+    $base = "$work/x/" . ($dirs[0] ?? '');
+    if (!is_dir("$base/app") || !is_file("$base/public/admin/index.php")) { $rm($work); throw new RuntimeException('Im Download fehlen app/ oder public/.'); }
+    // Liste der zu ersetzenden Dateien (Uploads bleiben unberührt).
+    $plan = [];
+    $collect = static function (string $src, string $dst, bool $skipUploads) use (&$collect, &$plan): void {
+        foreach (array_diff(scandir($src) ?: [], ['.', '..']) as $e) {
+            if ($skipUploads && $e === 'uploads') { continue; }
+            if (is_dir("$src/$e")) { $collect("$src/$e", "$dst/$e", false); } else { $plan[] = ["$src/$e", "$dst/$e"]; }
+        }
+    };
+    $collect("$base/app", "$root/app", false);
+    $collect("$base/public", $publicRoot, true);
+    // Sicherung der bisherigen Fassungen.
+    if (!is_dir("$root/storage/backups")) { mkdir("$root/storage/backups", 0750, true); }
+    $backupName = 'vor-update-' . date('Y-m-d-His') . '.zip';
+    $bak = new ZipArchive();
+    if ($bak->open("$root/storage/backups/$backupName", ZipArchive::CREATE) !== true) { $rm($work); throw new RuntimeException('Sicherung konnte nicht angelegt werden.'); }
+    foreach ($plan as [, $dst]) { if (is_file($dst)) { $bak->addFile($dst, ltrim(substr($dst, strlen($root)), '/')); } }
+    $bak->close();
+    $count = 0;
+    foreach ($plan as [$src, $dst]) {
+        if (is_file($dst) && md5_file($dst) === md5_file($src)) { continue; }
+        if (!is_dir(dirname($dst))) { mkdir(dirname($dst), 0755, true); }
+        if (!copy($src, $dst)) { $rm($work); throw new RuntimeException('Datei konnte nicht geschrieben werden: ' . basename($dst)); }
+        $count++;
+    }
+    $rm($work);
+    if (function_exists('opcache_reset')) { @opcache_reset(); }
+    return ['count' => $count, 'backup' => $backupName];
+}
 function admin_area_for_action(string $action): string {
-    $map = ['save_event'=>'events','save_event_settings'=>'events','delete_event'=>'events','save_track'=>'tracks','delete_track'=>'tracks','save_page'=>'pages','delete_page'=>'pages','save_sponsor'=>'sponsors','delete_sponsor'=>'sponsors','upload_media'=>'media','delete_media'=>'media','save_result'=>'results','delete_result'=>'results','save_news'=>'news','delete_news'=>'news','save_settings'=>'settings','toggle_user'=>'users','delete_user'=>'users','backup_export'=>'backup','page_visibility'=>'pages','page_move'=>'pages','rule_class_add'=>'reglement','rule_class_move'=>'reglement','rule_class_toggle'=>'reglement','rule_class_delete'=>'reglement','delete_site_update'=>'news','custom_page_add'=>'pages','custom_page_menu'=>'pages','clear_site_updates'=>'news','toggle_auto_updates'=>'news','create_invite'=>'users','save_membership'=>'membership','save_design'=>'design','save_notify'=>'dashboard','reset_design'=>'design','request_status'=>'requests','request_delete'=>'requests','file_upload'=>'files','file_delete'=>'files','file_toggle'=>'files','file_move'=>'files','update_user'=>'users','create_reset_link'=>'users','revoke_token'=>'users'];
+    $map = ['save_event'=>'events','save_event_settings'=>'events','delete_event'=>'events','save_track'=>'tracks','delete_track'=>'tracks','save_page'=>'pages','delete_page'=>'pages','save_sponsor'=>'sponsors','delete_sponsor'=>'sponsors','upload_media'=>'media','delete_media'=>'media','save_result'=>'results','delete_result'=>'results','save_news'=>'news','delete_news'=>'news','save_settings'=>'settings','toggle_user'=>'users','delete_user'=>'users','backup_export'=>'backup','self_update'=>'backup','page_visibility'=>'pages','page_move'=>'pages','rule_class_add'=>'reglement','rule_class_move'=>'reglement','rule_class_toggle'=>'reglement','rule_class_delete'=>'reglement','delete_site_update'=>'news','custom_page_add'=>'pages','custom_page_menu'=>'pages','clear_site_updates'=>'news','toggle_auto_updates'=>'news','create_invite'=>'users','save_membership'=>'membership','save_design'=>'design','save_notify'=>'dashboard','reset_design'=>'design','request_status'=>'requests','request_delete'=>'requests','file_upload'=>'files','file_delete'=>'files','file_toggle'=>'files','file_move'=>'files','update_user'=>'users','create_reset_link'=>'users','revoke_token'=>'users'];
     return $map[$action] ?? 'dashboard';
 }
 
@@ -920,6 +975,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 admin_set_setting($db, 'past_events_months', (string)$months);
                 log_action($db, $uid, 'event_settings', "Vergangene Termine: max $max, $months Monate");
                 redirect_to('events', 'Einstellungen gespeichert');
+            }
+            if ($action === 'self_update') {
+                if (($currentUser['role'] ?? '') !== 'superadmin') { throw new RuntimeException('Nur der Hauptadmin kann Updates einspielen.'); }
+                $ref = post_string('ref', 80);
+                if ($ref === '') { $ref = 'zusammenfuehrung-server-stand'; }
+                if (!preg_match('#^[A-Za-z0-9._/-]{1,80}$#', $ref) || str_contains($ref, '..')) { throw new RuntimeException('Ungültiger Stand.'); }
+                $result = admin_self_update($publicRoot, $ref);
+                log_action($db, $uid, 'self_update', 'Stand ' . $ref . ': ' . $result['count'] . ' Dateien, Sicherung ' . $result['backup']);
+                redirect_to('backup', 'Update eingespielt: ' . $result['count'] . ' Dateien aktualisiert. Sicherung: ' . $result['backup']);
             }
             if ($action === 'save_notify') {
                 if (($currentUser['role'] ?? '') !== 'superadmin') { throw new RuntimeException('Keine Berechtigung.'); }
@@ -1697,7 +1761,7 @@ endforeach; ?>
 </section>
 <?php elseif ($page === 'backup'): ?>
 <div class="page-head"><div><p class="eyebrow">Datensicherung</p><h1>Datenbank-Backup</h1><p>Erstelle einen SQL-Export deiner Vereinsplattform.</p></div></div>
-<section class="card"><h2>Backup herunterladen</h2><p>Der Export enthält Tabellenstruktur und gespeicherte Daten der SQLite-Datenbank. Die Datei wird direkt erzeugt und nicht öffentlich auf dem Webserver abgelegt.</p><div class="notice">Wichtig: Bewahre die Datei sicher auf, da sie personenbezogene Verwaltungsdaten und Zugangsdaten-Hashes enthalten kann. Ein Import ist nur in eine frische/leere SQLite-Datenbank vorgesehen. Die Wiederherstellung erfolgt über den Hosting-Anbieter oder eine lokale SQLite-Umgebung; es gibt bewusst keinen öffentlich erreichbaren Restore-Upload.</div><form method="post" class="stack" style="margin-top:18px"><input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="backup_export"><button type="submit">SQL-Backup herunterladen</button></form></section>
+<section class="card"><h2>Backup herunterladen</h2><p>Der Export enthält Tabellenstruktur und gespeicherte Daten der SQLite-Datenbank. Die Datei wird direkt erzeugt und nicht öffentlich auf dem Webserver abgelegt.</p><div class="notice">Wichtig: Bewahre die Datei sicher auf, da sie personenbezogene Verwaltungsdaten und Zugangsdaten-Hashes enthalten kann. Ein Import ist nur in eine frische/leere SQLite-Datenbank vorgesehen. Die Wiederherstellung erfolgt über den Hosting-Anbieter oder eine lokale SQLite-Umgebung; es gibt bewusst keinen öffentlich erreichbaren Restore-Upload.</div><form method="post" class="stack" style="margin-top:18px"><input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="backup_export"><button type="submit">SQL-Backup herunterladen</button></form></section><?php if (($currentUser['role'] ?? '') === 'superadmin'): ?><section class="card"><h2>Webseiten-Update einspielen</h2><p>Holt den neuesten Programmstand der Webseite von GitHub und ersetzt die Programmdateien. Bilder, Videos, Dateien und Inhalte bleiben unverändert. Vorher wird automatisch eine Sicherung der bisherigen Programmdateien angelegt.</p><form method="post" class="stack" data-confirm="Jetzt das Update von GitHub einspielen?" style="margin-top:12px"><input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="self_update"><input type="hidden" name="ref" value="zusammenfuehrung-server-stand"><button type="submit">⟳ Update einspielen</button></form></section><?php endif; ?>
 <?php elseif ($page === 'events'): ?>
 <?php
 $item = $editItem ?: ['id'=>0,'title'=>'','description'=>'','event_date'=>'','end_date'=>'','start_time'=>'','location'=>'','registration_url'=>'','announcement_url'=>'','announcement_text'=>'','classes_json'=>'[]','published'=>0,'results_url'=>''];
