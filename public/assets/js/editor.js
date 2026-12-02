@@ -373,8 +373,13 @@
   function placeFormatBar(node) {
     const r = node.getBoundingClientRect();
     fmt.hidden = false;
-    fmt.style.top = Math.max(bar.offsetHeight + 6, r.top + window.scrollY - fmt.offsetHeight - 8) + 'px';
-    fmt.style.left = Math.max(8, Math.min(r.left + window.scrollX, window.innerWidth - fmt.offsetWidth - 8)) + 'px';
+    // Die Leiste schwebt über dem Text. Ist dessen Anfang aus dem Bild gescrollt, bleibt sie unter der oberen
+    // Editor-Leiste stehen und wandert mit, bis das Textende erreicht ist.
+    const minTop = bar.offsetHeight + 6;
+    let top = Math.max(minTop, r.top - fmt.offsetHeight - 8);
+    if (r.bottom < minTop + 24) top = r.bottom - fmt.offsetHeight - 24; // Text ist ganz vorbeigescrollt: Leiste geht mit.
+    fmt.style.top = top + 'px';
+    fmt.style.left = Math.max(8, Math.min(r.left, window.innerWidth - fmt.offsetWidth - 8)) + 'px';
   }
   document.querySelectorAll('[data-rcb-type="rich"]').forEach((node) => {
     node.contentEditable = 'true';
@@ -382,10 +387,11 @@
     toEditable(node);
     if (!node.innerHTML.trim()) node.innerHTML = '<p><br></p>';
     node.addEventListener('focus', () => { activeRich = node; placeFormatBar(node); });
-    node.addEventListener('input', () => richChanged(node));
+    node.addEventListener('input', () => { richChanged(node); placeFormatBar(node); });
     node.addEventListener('blur', () => setTimeout(() => { if (!fmt.contains(document.activeElement) && document.activeElement !== node) fmt.hidden = true; }, 150));
   });
   window.addEventListener('scroll', () => { if (activeRich && !fmt.hidden) placeFormatBar(activeRich); }, { passive: true });
+  window.addEventListener('resize', () => { if (activeRich && !fmt.hidden) placeFormatBar(activeRich); });
   document.addEventListener('selectionchange', () => {
     if (!sizeSel || !activeRich || document.activeElement === sizeSel) return;
     const pt = currentPt();

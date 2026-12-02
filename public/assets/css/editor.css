@@ -25,7 +25,7 @@ body.rcb-editing .site-header { top: 56px; }
 .rcb-ed-imgbtn:hover { background: #b8141a; }
 .logo-area.rcb-ed-imgholder .rcb-ed-imgbtn, .brand-mark .rcb-ed-imgbtn { top: 50%; right: auto; left: 8px; transform: translateY(-50%); }
 
-.rcb-ed-format { position: absolute; z-index: 9998; display: flex; gap: 4px; padding: 6px; border-radius: 10px; background: #15161a; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.rcb-ed-format { position: fixed; z-index: 9998; display: flex; gap: 4px; padding: 6px; border-radius: 10px; background: #15161a; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
 .rcb-ed-format button { min-width: 34px; height: 32px; padding: 0 8px; border: 1px solid #3a3c44; border-radius: 6px; background: #2a2c33; color: #fff; font: 700 13px system-ui, sans-serif; cursor: pointer; }
 .rcb-ed-format button:hover { background: #d71920; }
 .rcb-ed-format select.rcb-ed-size { height: 32px; padding: 0 6px; border: 1px solid #3a3c44; border-radius: 6px; background: #2a2c33; color: #fff; font: 700 13px system-ui, sans-serif; cursor: pointer; }
