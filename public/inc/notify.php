@@ -22,6 +22,7 @@ function rcb_notify_labels(): array
 {
     return [
         'content_published' => 'Seiteninhalte veröffentlicht',
+        'self_update' => 'Webseiten-Update eingespielt',
         'content_drafts_discarded' => 'Entwürfe verworfen',
         'page_saved' => 'Seite gespeichert',
         'page_deleted' => 'Seite gelöscht',
