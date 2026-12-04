@@ -187,3 +187,32 @@ function rcb_membership_summary(array $row): array
     $lines[] = ['Bemerkung', trim((string)($row['message'] ?? ''))];
     return array_values(array_filter($lines, static fn($line) => $line[1] !== ''));
 }
+
+/** Geheimnis für Zeitstempel und Druck-Links, wird einmalig erzeugt. */
+function rcb_form_secret(): string
+{
+    static $secret = null;
+    if ($secret !== null) {
+        return $secret;
+    }
+    $secret = rcb_setting('form_secret', '');
+    if ($secret === '') {
+        $new = bin2hex(random_bytes(32));
+        rcb_db_write(static fn(PDO $db) => $db->prepare('INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)')->execute(['form_secret', $new]));
+        $secret = rcb_setting('form_secret', '');
+    }
+    return $secret;
+}
+/** Zeitstempel mit Signatur gegen Spam-Bots (Formular frühestens nach 3 s, spätestens nach 1 Tag gültig). */
+function rcb_form_token(string $scope = 'mitglied'): string
+{
+    $time = (string)time();
+    return $time . '.' . hash_hmac('sha256', $scope . '|' . $time, rcb_form_secret());
+}
+function rcb_form_token_ok(string $token, string $scope = 'mitglied'): bool
+{
+    [$time, $sig] = array_pad(explode('.', $token, 2), 2, '');
+    return ctype_digit($time) && hash_equals(hash_hmac('sha256', $scope . '|' . $time, rcb_form_secret()), $sig)
+        && time() - (int)$time >= 3 && time() - (int)$time <= 86400;
+}
+

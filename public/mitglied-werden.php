@@ -31,26 +31,6 @@ function rcb_bank_html(array $config): string
         . ($config['bank_purpose'] !== '' ? '<br>Verwendungszweck: ' . rcb_h($config['bank_purpose']) : '') . '</p>';
 }
 
-/** Geheimnis für Zeitstempel und Druck-Links, wird einmalig erzeugt. */
-function rcb_form_secret(): string
-{
-    static $secret = null;
-    if ($secret !== null) {
-        return $secret;
-    }
-    $secret = rcb_setting('form_secret', '');
-    if ($secret === '') {
-        $new = bin2hex(random_bytes(32));
-        rcb_db_write(static fn(PDO $db) => $db->prepare('INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)')->execute(['form_secret', $new]));
-        $secret = rcb_setting('form_secret', '');
-    }
-    return $secret;
-}
-function rcb_form_token(): string
-{
-    $time = (string)time();
-    return $time . '.' . hash_hmac('sha256', 'mitglied|' . $time, rcb_form_secret());
-}
 /** Unratbarer Link-Schlüssel zur Druckansicht eines gerade gesendeten Antrags. */
 function rcb_antrag_key(int $id, string $createdAt): string
 {
@@ -226,6 +206,7 @@ $check = static fn(string $field, string $value) => $form[$field] === $value ? '
 <?php if ($sentKey !== ''): ?>
 <div class="rcb-form-success" role="status"><h2>Danke – dein Antrag ist angekommen!</h2>
 <p>Wir haben deine Angaben erhalten und melden uns per E-Mail bei dir.</p>
+<p class="rcb-form-note">Du kannst deinen Online-Antrag jederzeit ohne Angabe von Gründen <a href="/widerruf.php">hier widerrufen</a>.</p>
 <?php if ($printable): ?><p><strong>Wichtig:</strong> Für die Aufnahme brauchen wir den Antrag mit deiner Unterschrift (bei Minderjährigen zusätzlich die der Eltern). Drucke ihn dir jetzt fertig ausgefüllt aus und gib ihn beim nächsten Training ab.</p>
 <p><a class="rcb-btn" href="/mitglied-werden.php?antrag=<?= rcb_h($sentKey) ?>">🖨 Ausgefüllten Antrag drucken</a></p><p class="rcb-form-note">Der Druck-Link funktioniert 24 Stunden.</p><?php endif; ?></div>
 <?php else: ?>
