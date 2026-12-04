@@ -104,3 +104,35 @@ document.querySelectorAll('fieldset.expiry').forEach((box) => {
   date?.addEventListener('input', update);
   update();
 });
+
+// Nach dem Speichern, Löschen oder Ausblenden an derselben Stelle weitermachen,
+// statt dass die Seite nach dem Neuladen wieder ganz oben steht.
+(() => {
+  const KEY = 'rcb-admin-scroll';
+  const pageOf = (url) => new URL(url, location.href).searchParams.get('page') || 'dashboard';
+  document.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
+    if ((form.method || 'get').toLowerCase() !== 'post') return;
+    // Formulare, die auf eine andere Seite führen (z. B. „Bearbeiten“), nicht merken.
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({ page: pageOf(location.href), y: Math.round(window.scrollY), t: Date.now() }));
+    } catch (e) { /* Speicher nicht verfügbar – dann eben nach oben */ }
+  });
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(KEY) || 'null'); sessionStorage.removeItem(KEY); } catch (e) { saved = null; }
+  if (!saved || Date.now() - saved.t > 60000 || saved.page !== pageOf(location.href) || location.hash) return;
+  const restore = () => {
+    window.scrollTo(0, Math.min(saved.y, document.documentElement.scrollHeight - window.innerHeight));
+    // Hinweis „Gespeichert“ kurz am oberen Rand einblenden, damit man ihn trotzdem sieht.
+    const note = document.querySelector('main .notice[role="status"], main .alert[role="alert"]');
+    if (note && saved.y > 200) {
+      const toast = note.cloneNode(true);
+      toast.classList.add('admin-toast');
+      document.body.append(toast);
+      setTimeout(() => toast.remove(), 3500);
+    }
+  };
+  if (document.readyState === 'complete') restore(); else window.addEventListener('load', restore, { once: true });
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+})();
