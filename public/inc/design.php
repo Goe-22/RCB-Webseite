@@ -67,7 +67,7 @@ function rcb_design_background_types(): array
 /** Abschnitte, die sich pro Seite ausblenden lassen: Seite => [Abschnitt-ID => Bezeichnung] */
 function rcb_design_sections(): array
 {
-    $track = ['steckbrief' => 'Steckbrief (Kasten rechts)', 'galerie' => 'Bilder & Videos', 'anfahrt' => 'Anfahrt & Besuch'];
+    $track = ['steckbrief' => 'Steckbrief (Kasten rechts)', 'haftung' => 'Hinweis „Nutzung auf eigene Gefahr“', 'galerie' => 'Bilder & Videos', 'anfahrt' => 'Anfahrt & Besuch'];
     return [
         'home' => ['intro' => 'Begrüßungstext', 'neuigkeiten' => 'Neuigkeiten', 'strecken' => 'Unsere Strecken (Kacheln)', 'termine' => 'Kommende Termine', 'sponsoren' => 'Unsere Unterstützer'],
         'onroad' => $track,
