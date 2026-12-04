@@ -54,13 +54,15 @@ function rcb_stats_salt(PDO $db, string $day): string
 }
 
 /** Pfad der aufgerufenen Seite inkl. der Angaben, die eine eigene Seite bezeichnen (Reglement-Klasse, eigene Seite). */
-function rcb_stats_path(): string
+function rcb_stats_path(?string $url = null): string
 {
-    $path = (string)parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+    $url = $url ?? (string)($_SERVER['REQUEST_URI'] ?? '/');
+    $path = (string)parse_url($url, PHP_URL_PATH);
     if ($path === '' || $path === '/index.php') { $path = '/'; }
+    parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
     foreach (['klasse', 'slug'] as $param) {
-        if (isset($_GET[$param]) && is_string($_GET[$param]) && preg_match('/^[a-z0-9._-]{1,80}$/i', $_GET[$param])) {
-            $path .= '?' . $param . '=' . $_GET[$param];
+        if (isset($query[$param]) && is_string($query[$param]) && preg_match('/^[a-z0-9._-]{1,80}$/i', $query[$param])) {
+            $path .= '?' . $param . '=' . $query[$param];
             break;
         }
     }
@@ -85,14 +87,21 @@ function rcb_stats_record_view(string $title): void
         $hash = hash('sha256', rcb_stats_salt($db, $day) . '|' . $ip . '|' . $ua);
         $stmt = $db->prepare(Database::isMysql() ? 'INSERT IGNORE INTO stats_seen (seen_key, day) VALUES (?, ?)' : 'INSERT OR IGNORE INTO stats_seen (seen_key, day) VALUES (?, ?)');
         $stmt->execute([$hash, $day]);
+        $host = strtolower((string)parse_url($referer, PHP_URL_HOST));
+        $own = strtolower((string)preg_replace('/:\d+$/', '', (string)($_SERVER['HTTP_HOST'] ?? '')));
+        $internal = $host !== '' && preg_replace('/^www\./', '', $host) === preg_replace('/^www\./', '', $own);
+        if ($internal) {
+            // Weg innerhalb der Webseite: von welcher Seite zu welcher Seite.
+            $from = rcb_stats_path($referer);
+            if ($from !== $path && !str_starts_with($from, '/admin')) { rcb_stats_bump($db, $day, 'flow', $from . ' → ' . $path); }
+        }
         if ($stmt->rowCount() > 0) {
             // Erster Aufruf dieses Besuchers heute.
+            rcb_stats_bump($db, $day, 'entry', $path);
             rcb_stats_bump($db, $day, 'visitors', '');
             rcb_stats_bump($db, $day, 'device', rcb_stats_device($ua));
-            $host = strtolower((string)parse_url($referer, PHP_URL_HOST));
-            $own = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
             $host = preg_replace('/^(www\.|m\.|l\.|lm\.)/', '', $host) ?? $host;
-            if ($host !== '' && $host !== preg_replace('/^www\./', '', $own)) {
+            if ($host !== '' && !$internal) {
                 rcb_stats_bump($db, $day, 'ref', $host);
             } else {
                 rcb_stats_bump($db, $day, 'ref', '');
