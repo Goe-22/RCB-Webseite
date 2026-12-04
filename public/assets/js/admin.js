@@ -136,3 +136,23 @@ document.querySelectorAll('fieldset.expiry').forEach((box) => {
   if (document.readyState === 'complete') restore(); else window.addEventListener('load', restore, { once: true });
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 })();
+
+// Bereiche mit data-live (Besucherzahlen) jede Minute im Hintergrund auffrischen, solange die Seite sichtbar ist.
+(() => {
+  const live = document.querySelectorAll('[data-live][id]');
+  if (!live.length) return;
+  const refresh = async () => {
+    if (document.visibilityState !== 'visible') return;
+    try {
+      const url = new URL(location.href);
+      ['pruefen', 'notice', 'error'].forEach((k) => url.searchParams.delete(k));
+      const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok || res.redirected) return;
+      const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+      live.forEach((el) => { const fresh = doc.getElementById(el.id); if (fresh && fresh.innerHTML !== el.innerHTML) el.innerHTML = fresh.innerHTML; });
+    } catch (e) { /* offline – beim nächsten Mal wieder versuchen */ }
+  };
+  window.rcbLiveRefresh = refresh;
+  setInterval(refresh, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+})();
