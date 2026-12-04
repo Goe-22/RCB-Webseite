@@ -395,6 +395,23 @@ function admin_too_many_attempts(PDO $db, bool $record): bool {
     if ($record) { $db->prepare('INSERT INTO admin_login_attempts (ip_hash, attempted_at) VALUES (?, ?)')->execute([$ipHash, time()]); }
     return false;
 }
+/** Vereinslogo wie auf der Webseite (im Editor ausgetauschtes Logo, sonst Medien-Kategorie „logo“, sonst Standard). */
+function admin_logo_url(?PDO $db): string {
+    if ($db === null) { return "/assets/images/rcb-logo.png"; }
+    try {
+        $stmt = $db->prepare('SELECT content FROM content_blocks WHERE block_key = ? LIMIT 1');
+        $stmt->execute(['global.logo']);
+        $url = trim((string)($stmt->fetchColumn() ?: ''));
+        if ($url === '') {
+            $file = (string)($db->query("SELECT filename FROM media WHERE published = 1 AND category = 'logo' ORDER BY id DESC LIMIT 1")->fetchColumn() ?: '');
+            $url = $file !== '' ? '/uploads/' . rawurlencode($file) : '';
+        }
+    } catch (Throwable $e) {
+        $url = '';
+    }
+    $url = preg_replace('/#.*$/', '', $url) ?? '';
+    return preg_match('#^/(uploads|assets)/#', $url) ? $url : '/assets/images/rcb-logo.png';
+}
 function admin_area_for_page(string $page): string {
     if ($page === 'account') { return 'dashboard'; }
     return $page === 'design' ? 'pages' : $page;
@@ -1657,6 +1674,7 @@ if ($loggedIn) {
 .password-field{position:relative;display:flex;align-items:center;width:100%}.password-field input{padding-right:98px}.password-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-height:34px;margin:0;padding:6px 9px;border:1px solid var(--line);background:#30323a;color:var(--text);font-size:13px;line-height:1.2}.password-toggle:hover{background:#454854}.password-toggle:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .update-card{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}.update-card h2{margin:0 0 4px;font-size:1.05rem}.update-card p{margin:0}.update-card.update-ready{border:2px solid #2f9e5c;background:rgba(47,158,92,.12)}
 .admin-toast{position:fixed;top:14px;background:#1f3a2b!important;color:#fff!important;border:1px solid #78dba9;border-radius:10px;padding:12px 16px;left:50%;transform:translateX(-50%);z-index:1000;max-width:min(92vw,560px);margin:0;box-shadow:0 8px 24px rgba(0,0,0,.35);animation:admin-toast-in .2s ease-out}main .alert.admin-toast,.alert.admin-toast{background:#4a1c1f!important;border-color:#d71920}@keyframes admin-toast-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
+.brand-mark.brand-logo{display:inline-flex!important;align-items:center;justify-content:center;width:auto!important;height:auto!important;padding:6px 12px!important;background:#fff!important;border-radius:14px!important;box-sizing:border-box}.brand-mark.brand-logo img{display:block;height:64px;width:auto;max-width:150px;object-fit:contain}.admin-top .brand-mark.brand-logo{padding:3px 8px!important;border-radius:10px!important}.admin-top .brand-mark.brand-logo img{height:40px;max-width:90px}
 </style>
 <script src="/assets/js/password-toggle.js" defer></script>
 <script src="/assets/js/admin.js?v=<?= (string)@filemtime($publicRoot . '/assets/js/admin.js') ?>" defer></script>
@@ -1664,7 +1682,7 @@ if ($loggedIn) {
 <body>
 <?php if ($setupMode): ?>
 <div class="login-wrap"><section class="login-card">
-<div class="brand-mark">RCB</div><p class="eyebrow">RC Bande Zwickau e.V.</p><h1>Adminbereich einrichten</h1>
+<div class="brand-mark brand-logo"><img src="<?= h(admin_logo_url($db ?? null)) ?>" alt="RC Bande Zwickau e.V."></div><p class="eyebrow">RC Bande Zwickau e.V.</p><h1>Adminbereich einrichten</h1>
 <p class="intro">Es gibt noch kein Administratorkonto. Lege jetzt das erste Konto an. Diese Einrichtung wird automatisch gesperrt, sobald ein Konto existiert.</p>
 <?php if ($error !== ''): ?><div class="alert" role="alert"><?= h($error) ?></div><?php endif; ?>
 <form class="stack" method="post" action="<?= h($script) ?>">
@@ -1680,7 +1698,7 @@ if ($loggedIn) {
 </section></div>
 <?php elseif ($tokenView !== null): ?>
 <div class="login-wrap"><section class="login-card">
-<div class="brand-mark">RCB</div><p class="eyebrow">RC Bande Zwickau e.V.</p>
+<div class="brand-mark brand-logo"><img src="<?= h(admin_logo_url($db ?? null)) ?>" alt="RC Bande Zwickau e.V."></div><p class="eyebrow">RC Bande Zwickau e.V.</p>
 <?php if (!$tokenRow): ?>
 <h1><?= $tokenView === 'invite' ? 'Einladung nicht gültig' : 'Link nicht gültig' ?></h1>
 <?php if ($error !== ''): ?><div class="alert" role="alert"><?= h($error) ?></div><?php endif; ?>
@@ -1717,7 +1735,7 @@ if ($loggedIn) {
 </section></div>
 <?php elseif ($forgotView): ?>
 <div class="login-wrap"><section class="login-card">
-<div class="brand-mark">RCB</div><p class="eyebrow">RC Bande Zwickau e.V.</p><h1>Passwort vergessen</h1>
+<div class="brand-mark brand-logo"><img src="<?= h(admin_logo_url($db ?? null)) ?>" alt="RC Bande Zwickau e.V."></div><p class="eyebrow">RC Bande Zwickau e.V.</p><h1>Passwort vergessen</h1>
 <?php if ($error !== ''): ?><div class="alert" role="alert"><?= h($error) ?></div><?php endif; ?>
 <?php if ($notice !== ''): ?><div class="notice"><?= h($notice) ?></div><?php endif; ?>
 <p class="intro">Gib deinen Benutzernamen oder deine E-Mail-Adresse ein. Ist bei deinem Zugang eine E-Mail hinterlegt, bekommst du einen Link zum Zurücksetzen.</p>
@@ -1743,7 +1761,7 @@ if ($loggedIn) {
 </section></div>
 <?php elseif (!$loggedIn): ?>
 <div class="login-wrap"><section class="login-card">
-<div class="brand-mark">RCB</div><p class="eyebrow">RC Bande Zwickau e.V.</p><h1>Admin-Anmeldung</h1><p class="intro">Melde dich an, um die Vereinsplattform zu verwalten.</p>
+<div class="brand-mark brand-logo"><img src="<?= h(admin_logo_url($db ?? null)) ?>" alt="RC Bande Zwickau e.V."></div><p class="eyebrow">RC Bande Zwickau e.V.</p><h1>Admin-Anmeldung</h1><p class="intro">Melde dich an, um die Vereinsplattform zu verwalten.</p>
 <?php if ($error !== ''): ?><div class="alert" role="alert"><?= h($error) ?></div><?php endif; ?>
 <?php if ($notice !== ''): ?><div class="notice"><?= h($notice) ?></div><?php endif; ?>
 <form class="stack" method="post" action="<?= h($script) ?>">
@@ -1754,7 +1772,7 @@ if ($loggedIn) {
 </form><p class="hint"><a href="<?= h($script) ?>?vergessen=1">Passwort vergessen?</a></p><p class="hint">Zugang nur für berechtigte Vereinsmitglieder.</p><a href="/">← Zur Webseite</a>
 </section></div>
 <?php else: ?>
-<header class="admin-top"><div class="brand"><div class="brand-mark">RCB</div><div>RCB <span class="muted">/ Admin</span></div></div><div class="top-actions"><span class="user-label muted"><?= h($currentUser['username']) ?></span><form method="post" action="<?= h($script) ?>"><input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="logout"><button class="secondary" type="submit">Abmelden</button></form></div></header>
+<header class="admin-top"><div class="brand"><div class="brand-mark brand-logo"><img src="<?= h(admin_logo_url($db ?? null)) ?>" alt="RC Bande Zwickau e.V."></div><div class="brand-text">RC Bande <span class="muted">/ Admin</span></div></div><div class="top-actions"><span class="user-label muted"><?= h($currentUser['username']) ?></span><form method="post" action="<?= h($script) ?>"><input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="logout"><button class="secondary" type="submit">Abmelden</button></form></div></header>
 <div class="shell"><aside class="sidebar"><div class="nav-label">Verwaltung</div><nav class="nav">
 <?php
 // Menü nach Häufigkeit: oben das Tagesgeschäft, unten Einrichtung und Technik.
