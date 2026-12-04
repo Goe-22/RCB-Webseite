@@ -1664,7 +1664,7 @@ if ($loggedIn) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/assets/images/favicon-32.png"><link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png">
+<?php $iconV = (string)@filemtime($publicRoot . '/assets/images/favicon-32.png'); ?><link rel="icon" href="/favicon.ico?v=<?= $iconV ?>" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/assets/images/favicon-32.png?v=<?= $iconV ?>"><link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png?v=<?= $iconV ?>">
 <title><?= $loggedIn ? 'Admin – ' . h($currentUser['username']) : 'Admin-Anmeldung' ?> | RC Bande Zwickau</title>
 <style>
 
