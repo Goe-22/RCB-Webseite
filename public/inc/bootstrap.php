@@ -46,6 +46,7 @@ require_once __DIR__ . '/pages.php';
 require_once __DIR__ . '/tracks.php';
 require_once __DIR__ . '/design.php';
 require_once __DIR__ . '/notify.php';
+require_once __DIR__ . '/stats.php';
 require_once __DIR__ . '/content.php';
 require_once __DIR__ . '/events.php';
 
@@ -270,6 +271,8 @@ function rcb_header(string $active = 'home'): void
         }
         $links[$slug] = [$pages[$slug][0], $pages[$slug][1], $isHidden, []];
     }
+    // Anonyme Besucherstatistik (ohne Cookies); Admins werden nicht mitgezählt.
+    if (!$editor) { rcb_stats_record_view(''); }
     echo '<!doctype html><html lang="de"><head><meta charset="utf-8">';
     echo '<meta name="viewport" content="width=device-width, initial-scale=1">';
     echo rcb_icon_links();

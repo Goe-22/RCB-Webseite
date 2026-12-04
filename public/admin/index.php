@@ -412,8 +412,67 @@ function admin_logo_url(?PDO $db): string {
     $url = preg_replace('/#.*$/', '', $url) ?? '';
     return preg_match('#^/(uploads|assets)/#', $url) ? $url : '/assets/images/rcb-logo.png';
 }
+/** Besucherstatistik eines Zeitraums aus stats_hits zusammenfassen. */
+function admin_stats(PDO $db, int $days): array {
+    $from = date('Y-m-d', strtotime('-' . ($days - 1) . ' days'));
+    $out = ['days' => [], 'visitors' => 0, 'views' => 0, 'page' => [], 'click' => [], 'ref' => [], 'device' => []];
+    for ($i = $days - 1; $i >= 0; $i--) { $out['days'][date('Y-m-d', strtotime('-' . $i . ' days'))] = ['visitors' => 0, 'views' => 0]; }
+    try {
+        $stmt = $db->prepare('SELECT day, kind, item, label, hits FROM stats_hits WHERE day >= ?');
+        $stmt->execute([$from]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $kind = (string)$r['kind']; $hits = (int)$r['hits']; $item = (string)$r['item'];
+            if ($kind === 'visitors' || $kind === 'views') {
+                $out[$kind] += $hits;
+                if (isset($out['days'][$r['day']])) { $out['days'][$r['day']][$kind] += $hits; }
+            } elseif (isset($out[$kind])) {
+                if (!isset($out[$kind][$item])) { $out[$kind][$item] = ['hits' => 0, 'label' => '']; }
+                $out[$kind][$item]['hits'] += $hits;
+                if ((string)$r['label'] !== '') { $out[$kind][$item]['label'] = (string)$r['label']; }
+            }
+        }
+    } catch (Throwable $e) {
+        // Tabelle noch nicht vorhanden – leere Statistik.
+    }
+    foreach (['page', 'click', 'ref', 'device'] as $k) { uasort($out[$k], static fn($a, $b) => $b['hits'] <=> $a['hits']); }
+    return $out;
+}
+/** Lesbarer Name einer gezählten Seite. */
+function admin_stats_page_name(PDO $db, string $path): string {
+    static $names = ['/' => 'Startseite', '/verein.php' => 'Verein', '/strecken.php' => 'Strecken', '/onroad.php' => 'Onroad-Strecke', '/offroad.php' => 'Offroad-Strecke', '/termine.php' => 'Termine', '/reglement.php' => 'Reglement', '/ergebnisse.php' => 'Ergebnisse', '/kontakt.php' => 'Kontakt & Anfahrt', '/mitglied-werden.php' => 'Mitglied werden', '/neuigkeiten.php' => 'Neuigkeiten', '/downloads.php' => 'Downloads', '/impressum.php' => 'Impressum', '/datenschutz.php' => 'Datenschutz', '/haftungsausschluss.php' => 'Haftungsausschluss', '/live.php' => 'Live'];
+    if (isset($names[$path])) { return $names[$path]; }
+    if (preg_match('#^/reglement\.php\?klasse=(.+)$#', $path, $m)) {
+        foreach (admin_rule_classes($db) as $c) { if ((string)($c['key'] ?? '') === $m[1]) { return 'Reglement – ' . (string)($c['title'] ?? $m[1]); } }
+        return 'Reglement – ' . $m[1];
+    }
+    if (preg_match('#^/seite\.php\?slug=(.+)$#', $path, $m)) {
+        $stmt = $db->prepare('SELECT title FROM pages WHERE slug = ? LIMIT 1'); $stmt->execute([$m[1]]);
+        $t = (string)($stmt->fetchColumn() ?: '');
+        return $t !== '' ? $t : $m[1];
+    }
+    return $path;
+}
+/** Lesbarer Name einer Herkunft. */
+function admin_stats_ref_name(string $host): string {
+    if ($host === '') { return 'Direkt / Lesezeichen'; }
+    foreach (['google' => 'Google', 'bing' => 'Bing', 'duckduckgo' => 'DuckDuckGo', 'ecosia' => 'Ecosia', 'yahoo' => 'Yahoo', 'facebook' => 'Facebook', 'fb.' => 'Facebook', 'instagram' => 'Instagram', 'whatsapp' => 'WhatsApp', 'myrcm' => 'myRCM', 'jimdo' => 'alte Jimdo-Seite'] as $needle => $name) {
+        if (str_contains($host, $needle)) { return $name; }
+    }
+    return $host;
+}
+/** Kleines Balkendiagramm (CSS) für Tageswerte. */
+function admin_stats_bars(array $days, string $kind, int $height = 120): string {
+    $max = max(1, ...array_map(static fn($d) => (int)$d[$kind], array_values($days)));
+    $html = '<div class="stat-bars" style="height:' . $height . 'px">';
+    foreach ($days as $day => $d) {
+        $v = (int)$d[$kind]; $pct = $v > 0 ? max(3, (int)round($v / $max * 100)) : 0;
+        $label = date('d.m.', strtotime($day)) . ': ' . (int)$d['visitors'] . ' Besucher, ' . (int)$d['views'] . ' Aufrufe';
+        $html .= '<span title="' . h($label) . '"><i style="height:' . $pct . '%"></i></span>';
+    }
+    return $html . '</div>';
+}
 function admin_area_for_page(string $page): string {
-    if ($page === 'account') { return 'dashboard'; }
+    if ($page === 'account' || $page === 'stats') { return 'dashboard'; }
     return $page === 'design' ? 'pages' : $page;
 }
 function admin_draft_banner(PDO $db, string $returnPage, string $previewUrl, bool $reglementOnly = false): void {
@@ -1615,7 +1674,7 @@ if ($loggedIn) {
         $loggedIn = false;
     } else {
         $_SESSION['admin_username'] = $currentUser['username'];
-        if (!in_array($page, ['dashboard','events','tracks','reglement','pages','files','sponsors','media','results','news','requests','membership','backup','settings','users','logs','design','account'], true)) { $page = 'dashboard'; }
+        if (!in_array($page, ['dashboard','events','tracks','reglement','pages','files','sponsors','media','results','news','requests','membership','backup','settings','users','logs','design','account','stats'], true)) { $page = 'dashboard'; }
         if (!admin_can($currentUser, admin_area_for_page($page))) { http_response_code(403); exit('Für diesen Bereich hast du keine Berechtigung.'); }
     }
 }
@@ -1675,6 +1734,13 @@ if ($loggedIn) {
 .update-card{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}.update-card h2{margin:0 0 4px;font-size:1.05rem}.update-card p{margin:0}.update-card.update-ready{border:2px solid #2f9e5c;background:rgba(47,158,92,.12)}
 .admin-toast{position:fixed;top:14px;background:#1f3a2b!important;color:#fff!important;border:1px solid #78dba9;border-radius:10px;padding:12px 16px;left:50%;transform:translateX(-50%);z-index:1000;max-width:min(92vw,560px);margin:0;box-shadow:0 8px 24px rgba(0,0,0,.35);animation:admin-toast-in .2s ease-out}main .alert.admin-toast,.alert.admin-toast{background:#4a1c1f!important;border-color:#d71920}@keyframes admin-toast-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
 .brand-mark.brand-logo{display:inline-flex!important;align-items:center;justify-content:center;width:auto!important;height:auto!important;padding:6px 12px!important;background:#fff!important;border-radius:14px!important;box-sizing:border-box}.brand-mark.brand-logo img{display:block;height:64px;width:auto;max-width:150px;object-fit:contain}.admin-top .brand-mark.brand-logo{padding:3px 8px!important;border-radius:10px!important}.admin-top .brand-mark.brand-logo img{height:40px;max-width:90px}
+.stats-card{display:block;margin-bottom:14px;color:var(--text)}.stats-card:hover{border-color:var(--red)}.stats-card-head{display:flex;justify-content:space-between;align-items:center}.stats-card-head h2{margin:0}.stats-card-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
+.stat-bars{display:flex;align-items:flex-end;gap:3px;margin-top:8px}.stat-bars span{flex:1;height:100%;display:flex;align-items:flex-end;min-width:2px}.stat-bars i{display:block;width:100%;background:linear-gradient(180deg,#ff5a60,var(--red));border-radius:3px 3px 0 0;min-height:0}.stat-bars span:hover i{background:#ff8c91}
+.stat-axis{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:4px}
+.range-tabs{display:flex;gap:6px;flex-wrap:wrap}.range-tabs a{padding:7px 12px;border:1px solid var(--line);border-radius:999px;color:var(--text);font-weight:700;font-size:14px}.range-tabs a.active{background:var(--red);border-color:var(--red)}
+.stats-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}.stats-cols h2{margin-top:0}
+.stat-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}.stat-list li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:10px;align-items:center}.stat-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stat-bar{height:8px;background:var(--panel2);border-radius:99px;overflow:hidden}.stat-bar i{display:block;height:100%;background:var(--red);border-radius:99px}.stat-num{font-weight:800;min-width:44px;text-align:right}
+@media(max-width:800px){.grid.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stats-cols{grid-template-columns:1fr}.stats-card-nums{grid-template-columns:repeat(2,minmax(0,1fr))}.stat-list li{grid-template-columns:minmax(0,1fr) 70px auto}}
 </style>
 <script src="/assets/js/password-toggle.js" defer></script>
 <script src="/assets/js/admin.js?v=<?= (string)@filemtime($publicRoot . '/assets/js/admin.js') ?>" defer></script>
@@ -1777,7 +1843,7 @@ if ($loggedIn) {
 <?php
 // Menü nach Häufigkeit: oben das Tagesgeschäft, unten Einrichtung und Technik.
 $navGroups = [
-    '' => ['dashboard' => '▦ Übersicht', 'news' => '📰 Neuigkeiten', 'events' => '▣ Termine', 'reglement' => '📋 Reglement', 'pages' => '▤ Seiten', 'media' => '▧ Bilder & Videos', 'requests' => '✉ Mitgliedsanträge'],
+    '' => ['dashboard' => '▦ Übersicht', 'stats' => '📊 Besucher', 'news' => '📰 Neuigkeiten', 'events' => '▣ Termine', 'reglement' => '📋 Reglement', 'pages' => '▤ Seiten', 'media' => '▧ Bilder & Videos', 'requests' => '✉ Mitgliedsanträge'],
     'Gelegentlich' => ['files' => '📎 Dateien', 'results' => '🏁 Ergebnisse', 'sponsors' => '♧ Sponsoren', 'membership' => '🪪 Mitgliedschaft'],
     'Einrichtung' => ['tracks' => '⌁ Strecken', 'design' => '🎨 Design', 'users' => '♙ Benutzer', 'settings' => '⚙ Einstellungen', 'backup' => '⬇ Datenbank-Backup', 'logs' => '☷ Protokoll'],
     'Persönlich' => ['account' => '👤 Mein Zugang'],
@@ -1802,8 +1868,33 @@ endforeach; ?>
 <form method="post" data-confirm="Jetzt das Webseiten-Update einspielen? Inhalte, Bilder und Videos bleiben unverändert."><input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="self_update"><input type="hidden" name="ref" value="zusammenfuehrung-server-stand"><input type="hidden" name="return" value="dashboard"><button type="submit"<?= $codeStatus['available'] || $codeStatus['installed'] === '' ? '' : ' class="secondary"' ?>>⟳ Update einspielen</button></form></section>
 <?php endif; ?>
 <?php if (trim((string)($currentUser['email'] ?? '')) === ''): ?><div class="alert" role="alert">Für deinen Zugang ist noch keine E-Mail-Adresse hinterlegt. Bitte unter <a href="<?= h($script) ?>?page=account">„Mein Zugang“</a> eintragen – sonst funktioniert „Passwort vergessen“ nicht.</div><?php endif; ?>
+<?php $dashStats = admin_stats($db, 14); $todayStats = end($dashStats['days']); ?>
+<a class="card stats-card" href="<?= h($script) ?>?page=stats"><div class="stats-card-head"><h2>📊 Besucher</h2><span class="muted">Details ›</span></div>
+<div class="stats-card-nums"><div><div class="stat"><?= (int)$todayStats['visitors'] ?></div><div class="stat-label">heute</div></div><div><div class="stat"><?= array_sum(array_map(static fn($d) => (int)$d['visitors'], array_slice($dashStats['days'], -7))) ?></div><div class="stat-label">letzte 7 Tage</div></div><div><div class="stat"><?= (int)$dashStats['visitors'] ?></div><div class="stat-label">14 Tage</div></div><div><div class="stat"><?= (int)$dashStats['views'] ?></div><div class="stat-label">Seitenaufrufe (14 Tage)</div></div></div>
+<?= admin_stats_bars($dashStats['days'], 'visitors', 56) ?></a>
 <div class="grid"><?php foreach (['events'=>'Termine','tracks'=>'Strecken','pages'=>'Seiten','sponsors'=>'Sponsoren','news'=>'Neuigkeiten','users'=>'Benutzer'] as $key=>$label): if (!admin_can($currentUser, $key)) { continue; } ?><a class="card" href="<?= h($script) ?>?page=<?= h($key) ?>"><div class="stat"><?= (int)$counts[$key] ?></div><div class="stat-label"><?= h($label) ?> angelegt</div></a><?php endforeach; ?></div>
 <div class="tiles"><?php foreach (['news'=>['📰','Neuigkeiten','Vereinsmeldungen erstellen und veröffentlichen.'],'events'=>['📅','Termine','Veranstaltungen anlegen und bearbeiten.'],'reglement'=>['📋','Reglement','Regelwerk und Klassen pflegen.'],'pages'=>['📄','Vereinsseiten','Texte und Veröffentlichungsstatus verwalten.'],'media'=>['🖼️','Bilder & Videos','Bilder und Clips hochladen und verwalten.'],'requests'=>['✉️','Mitgliedsanträge','Online-Aufnahmeanträge und Änderungsmeldungen.'],'files'=>['📎','Dateien','Anträge, Satzung und andere Dokumente auf den passenden Seiten anbieten.'],'results'=>['🏆','Ergebnisse','Rennberichte veröffentlichen.'],'sponsors'=>['🤝','Sponsoren','Sponsoren und Weblinks eintragen.'],'membership'=>['🪪','Mitgliedschaft','Aufnahmeantrag, Beiträge, Ordnungen und Bankverbindung pflegen.'],'tracks'=>['🏁','Strecken','Onroad- und Offroad-Strecken pflegen.'],'design'=>['🎨','Design','Farben, Schriftgröße, Hintergründe und Abschnitte der Seiten.'],'users'=>['🔐','Benutzer','Adminzugänge verwalten.'],'settings'=>['⚙️','Einstellungen','Name, Kontakt, Wartungsmodus und Live-Anzeige.'],'backup'=>['⬇️','Datenbank-Backup','SQL-Export der Plattformdaten herunterladen.']] as $key=>$tile): if (!admin_can($currentUser, $key)) { continue; } ?><a class="tile" href="<?= h($script) ?>?page=<?= h($key) ?>"><div class="tile-icon"><?= $tile[0] ?></div><h2><?= h($tile[1]) ?></h2><p><?= h($tile[2]) ?></p></a><?php endforeach; ?></div>
+<?php elseif ($page === 'stats'):
+$range = (int)($_GET['tage'] ?? 30); if (!in_array($range, [7, 30, 90, 365], true)) { $range = 30; }
+$st = admin_stats($db, $range);
+$perVisit = $st['visitors'] > 0 ? number_format($st['views'] / $st['visitors'], 1, ',', '') : '–';
+$deviceTotal = max(1, array_sum(array_map(static fn($d) => $d['hits'], $st['device'])));
+$refTotal = max(1, array_sum(array_map(static fn($d) => $d['hits'], $st['ref'])));
+$refGrouped = [];
+foreach ($st['ref'] as $host => $r) { $name = admin_stats_ref_name((string)$host); $refGrouped[$name] = ($refGrouped[$name] ?? 0) + $r['hits']; }
+arsort($refGrouped);
+?>
+<div class="page-head"><div><p class="eyebrow">Auswertung</p><h1>Besucher</h1><p>Wie viele Menschen die Webseite besuchen, welche Seiten sie ansehen und welche Links sie anklicken.</p></div></div>
+<div class="range-tabs"><?php foreach ([7 => '7 Tage', 30 => '30 Tage', 90 => '3 Monate', 365 => '1 Jahr'] as $d => $l): ?><a class="<?= $range === $d ? 'active' : '' ?>" href="<?= h($script) ?>?page=stats&amp;tage=<?= $d ?>"><?= h($l) ?></a><?php endforeach; ?></div>
+<div class="grid stats-grid" style="margin-top:14px"><div class="card"><div class="stat"><?= (int)$st['visitors'] ?></div><div class="stat-label">Besucher</div></div><div class="card"><div class="stat"><?= (int)$st['views'] ?></div><div class="stat-label">Seitenaufrufe</div></div><div class="card"><div class="stat"><?= h($perVisit) ?></div><div class="stat-label">Seiten je Besuch</div></div><div class="card"><div class="stat"><?= array_sum(array_map(static fn($c) => $c['hits'], $st['click'])) ?></div><div class="stat-label">Link-Klicks</div></div></div>
+<section class="card" style="margin-top:14px"><h2>Besucher pro Tag</h2><?= admin_stats_bars($st['days'], 'visitors', 150) ?><div class="stat-axis"><span><?= h(date('d.m.', strtotime(array_key_first($st['days'])))) ?></span><span>heute</span></div><p class="hint">Tipp: Mit dem Finger oder der Maus auf einen Balken zeigen, um die Zahlen des Tages zu sehen.</p></section>
+<div class="stats-cols">
+<section class="card"><h2>Beliebteste Seiten</h2><?php if (!$st['page']): ?><p class="muted">Noch keine Aufrufe gezählt.</p><?php else: $maxP = max(1, ...array_values(array_map(static fn($p) => $p['hits'], $st['page']))); ?><ol class="stat-list"><?php foreach (array_slice($st['page'], 0, 15, true) as $path => $p): ?><li><span class="stat-name"><a href="<?= h((string)$path) ?>" target="_blank" rel="noopener"><?= h(admin_stats_page_name($db, (string)$path)) ?></a></span><span class="stat-bar"><i style="width:<?= (int)round($p['hits'] / $maxP * 100) ?>%"></i></span><span class="stat-num"><?= (int)$p['hits'] ?></span></li><?php endforeach; ?></ol><?php endif; ?></section>
+<section class="card"><h2>Angeklickte Links</h2><p class="hint" style="margin-top:-6px">Links zu anderen Seiten (z. B. myRCM, Facebook), Dateien, E-Mail und Telefon.</p><?php if (!$st['click']): ?><p class="muted">Noch keine Klicks gezählt.</p><?php else: $maxC = max(1, ...array_values(array_map(static fn($p) => $p['hits'], $st['click']))); ?><ol class="stat-list"><?php foreach (array_slice($st['click'], 0, 15, true) as $url => $c): $u = (string)$url; $name = $c['label'] !== '' ? $c['label'] : $u; $host = preg_match('#^https?://#', $u) ? (string)parse_url($u, PHP_URL_HOST) : (str_starts_with($u, '/uploads/') ? 'Datei' : (str_starts_with($u, 'mailto:') ? 'E-Mail' : 'Telefon')); ?><li><span class="stat-name" title="<?= h($u) ?>"><?= h($name) ?> <small class="muted"><?= h(preg_replace('/^www\./', '', $host) ?? '') ?></small></span><span class="stat-bar"><i style="width:<?= (int)round($c['hits'] / $maxC * 100) ?>%"></i></span><span class="stat-num"><?= (int)$c['hits'] ?></span></li><?php endforeach; ?></ol><?php endif; ?></section>
+<section class="card"><h2>Woher die Besucher kommen</h2><?php if (!$refGrouped): ?><p class="muted">Noch keine Daten.</p><?php else: ?><ol class="stat-list"><?php foreach (array_slice($refGrouped, 0, 10, true) as $name => $hits): ?><li><span class="stat-name"><?= h((string)$name) ?></span><span class="stat-bar"><i style="width:<?= (int)round($hits / $refTotal * 100) ?>%"></i></span><span class="stat-num"><?= (int)round($hits / $refTotal * 100) ?> %</span></li><?php endforeach; ?></ol><?php endif; ?></section>
+<section class="card"><h2>Geräte</h2><?php if (!$st['device']): ?><p class="muted">Noch keine Daten.</p><?php else: ?><ol class="stat-list"><?php foreach ($st['device'] as $name => $d): ?><li><span class="stat-name"><?= ['Handy' => '📱', 'Tablet' => '📲', 'Computer' => '💻'][(string)$name] ?? '' ?> <?= h((string)$name) ?></span><span class="stat-bar"><i style="width:<?= (int)round($d['hits'] / $deviceTotal * 100) ?>%"></i></span><span class="stat-num"><?= (int)round($d['hits'] / $deviceTotal * 100) ?> %</span></li><?php endforeach; ?></ol><?php endif; ?></section>
+</div>
+<p class="hint" style="margin-top:14px">Gezählt wird datensparsam ohne Cookies und ohne fremde Dienste: Es werden keine IP-Adressen gespeichert, nur Zähler pro Tag. Angemeldete Admins und Suchmaschinen werden nicht mitgezählt. Ein „Besucher“ ist ein Gerät pro Tag – wer an drei Tagen vorbeischaut, zählt dreimal.</p>
 <?php elseif ($page === 'account'): ?>
 <div class="page-head"><div><p class="eyebrow">Persönlich</p><h1>Mein Zugang</h1><p>Name, E-Mail-Adresse und Passwort deines eigenen Zugangs.</p></div></div>
 <section class="card" id="mein-zugang" style="max-width:760px"><h2>Mein Zugang</h2><p class="hint">Angemeldet als <strong><?= h($currentUser['username']) ?></strong>. Die E-Mail-Adresse wird für „Passwort vergessen“ gebraucht.</p>

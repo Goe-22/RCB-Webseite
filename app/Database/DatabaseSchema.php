@@ -132,6 +132,20 @@ final class DatabaseSchema
             'updated_by' => ["INT UNSIGNED NULL", "INTEGER"],
             'updated_at' => ["TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP", "TEXT DEFAULT CURRENT_TIMESTAMP"],
         ],
+        // Anonyme Zugriffsstatistik: Zähler je Tag, Art (page, click, ref, device, visitors, views) und Eintrag.
+        'stats_hits' => [
+            'stat_key' => ["VARCHAR(64) NOT NULL UNIQUE", "TEXT NOT NULL UNIQUE"],
+            'day' => ["VARCHAR(10) NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"],
+            'kind' => ["VARCHAR(20) NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"],
+            'item' => ["VARCHAR(500) NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"],
+            'label' => ["VARCHAR(190) NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"],
+            'hits' => ["INT UNSIGNED NOT NULL DEFAULT 0", "INTEGER NOT NULL DEFAULT 0"],
+        ],
+        // Tageskürzel zum Zählen eindeutiger Besucher (keine IP-Adressen; wird nach 2 Tagen gelöscht).
+        'stats_seen' => [
+            'seen_key' => ["VARCHAR(64) NOT NULL UNIQUE", "TEXT NOT NULL UNIQUE"],
+            'day' => ["VARCHAR(10) NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"],
+        ],
         'site_updates' => [
             'title' => ["VARCHAR(255) NOT NULL", "TEXT NOT NULL"],
             'url' => ["VARCHAR(500) NOT NULL DEFAULT ''", "TEXT DEFAULT ''"],

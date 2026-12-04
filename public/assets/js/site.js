@@ -82,3 +82,26 @@ document.addEventListener('click', (event) => {
   document.addEventListener('keydown', onKey);
   document.body.appendChild(box);
 });
+
+// Anonyme Klick-Zählung für Links zu anderen Seiten, Dateien, E-Mail und Telefon (ohne Cookies).
+document.addEventListener('click', (event) => {
+  const a = event.target.closest && event.target.closest('a[href]');
+  if (!a || document.body.classList.contains('rcb-editing') || !navigator.sendBeacon) return;
+  const href = a.getAttribute('href') || '';
+  let url = '';
+  if (/^(mailto|tel):/i.test(href)) url = href.split('?')[0];
+  else {
+    try {
+      const u = new URL(href, location.href);
+      if (u.origin !== location.origin && /^https?:$/.test(u.protocol)) url = u.href;
+      else if (u.origin === location.origin && u.pathname.startsWith('/uploads/')) url = u.pathname;
+    } catch (e) { return; }
+  }
+  if (!url) return;
+  const label = (a.textContent || a.getAttribute('aria-label') || a.title || '').trim().slice(0, 120);
+  const data = new FormData();
+  data.append('u', url.slice(0, 500));
+  data.append('l', label);
+  data.append('p', location.pathname + location.search);
+  navigator.sendBeacon('/stat.php', data);
+}, { capture: true });
