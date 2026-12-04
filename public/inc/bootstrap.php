@@ -272,6 +272,7 @@ function rcb_header(string $active = 'home'): void
     }
     echo '<!doctype html><html lang="de"><head><meta charset="utf-8">';
     echo '<meta name="viewport" content="width=device-width, initial-scale=1">';
+    echo rcb_icon_links();
     echo '<meta name="theme-color" content="#062b55">';
     echo '<title>' . rcb_h($siteName) . '</title>';
     echo '<meta name="description" content="' . rcb_h(rcb_setting('site_description', 'RC-Modellsport in Zwickau')) . '">';
@@ -441,6 +442,17 @@ function rcb_asset_version(string $path): string
 {
     $mtime = @filemtime(dirname(__DIR__) . '/assets/' . $path);
     return $mtime ? (string)$mtime : '1';
+}
+
+/** Logo als Symbol im Browser-Tab, in Lesezeichen und auf dem Handy-Startbildschirm. */
+function rcb_icon_links(): string
+{
+    $v = rcb_asset_version('images/favicon-32.png');
+    return '<link rel="icon" href="/favicon.ico?v=' . $v . '" sizes="any">'
+        . '<link rel="icon" type="image/png" sizes="32x32" href="/assets/images/favicon-32.png?v=' . $v . '">'
+        . '<link rel="icon" type="image/png" sizes="192x192" href="/assets/images/icon-192.png?v=' . $v . '">'
+        . '<link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png?v=' . $v . '">'
+        . '<meta name="theme-color" content="#d71920">';
 }
 
 function rcb_footer(): void
