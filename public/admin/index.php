@@ -415,7 +415,7 @@ function admin_logo_url(?PDO $db): string {
 /** Besucherstatistik eines Zeitraums aus stats_hits zusammenfassen. */
 function admin_stats(PDO $db, int $days): array {
     $from = date('Y-m-d', strtotime('-' . ($days - 1) . ' days'));
-    $out = ['days' => [], 'visitors' => 0, 'views' => 0, 'page' => [], 'click' => [], 'ref' => [], 'device' => [], 'entry' => [], 'flow' => []];
+    $out = ['days' => [], 'visitors' => 0, 'views' => 0, 'page' => [], 'click' => [], 'ref' => [], 'device' => [], 'entry' => [], 'flow' => [], 'hour' => [], 'vhour' => []];
     for ($i = $days - 1; $i >= 0; $i--) { $out['days'][date('Y-m-d', strtotime('-' . $i . ' days'))] = ['visitors' => 0, 'views' => 0]; }
     try {
         $stmt = $db->prepare('SELECT day, kind, item, label, hits FROM stats_hits WHERE day >= ?');
@@ -461,6 +461,30 @@ function admin_stats_ref_name(string $host): string {
     return $host;
 }
 /** Kleines Balkendiagramm (CSS) für Tageswerte. */
+/** Balken je Stunde (0–23 Uhr) bzw. je Wochentag. */
+function admin_stats_profile(array $st): string {
+    $html = '<div class="stat-bars stat-hours" style="height:120px">';
+    $max = 1;
+    for ($h = 0; $h < 24; $h++) { $max = max($max, (int)($st['vhour'][sprintf('%02d', $h)]['hits'] ?? 0)); }
+    for ($h = 0; $h < 24; $h++) {
+        $k = sprintf('%02d', $h); $v = (int)($st['vhour'][$k]['hits'] ?? 0); $views = (int)($st['hour'][$k]['hits'] ?? 0);
+        $pct = $v > 0 ? max(3, (int)round($v / $max * 100)) : 0;
+        $html .= '<span title="' . h($h . '–' . ($h + 1) . ' Uhr: ' . $v . ' Besucher, ' . $views . ' Aufrufe') . '"><i style="height:' . $pct . '%"></i></span>';
+    }
+    return $html . '</div><div class="stat-axis stat-axis-hours"><span>0 Uhr</span><span>6</span><span>12</span><span>18</span><span>24 Uhr</span></div>';
+}
+function admin_stats_weekdays(array $days): string {
+    $names = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+    $sum = array_fill(0, 7, 0); $cnt = array_fill(0, 7, 0);
+    foreach ($days as $day => $d) { $w = (int)date('N', strtotime($day)) - 1; $sum[$w] += (int)$d['visitors']; $cnt[$w]++; }
+    $avg = array_map(static fn($i) => $cnt[$i] ? $sum[$i] / $cnt[$i] : 0, range(0, 6));
+    $max = max(0.0001, ...$avg);
+    $html = '<div class="stat-weekdays">';
+    foreach ($names as $i => $n) {
+        $html .= '<div title="' . h($n . ': im Schnitt ' . number_format($avg[$i], 1, ',', '') . ' Besucher') . '"><span class="stat-wd-bar"><i style="height:' . ($avg[$i] > 0 ? max(4, (int)round($avg[$i] / $max * 100)) : 0) . '%"></i></span><b>' . $n . '</b><small>' . number_format($avg[$i], 1, ',', '') . '</small></div>';
+    }
+    return $html . '</div>';
+}
 function admin_stats_bars(array $days, string $kind, int $height = 120): string {
     $max = max(1, ...array_map(static fn($d) => (int)$d[$kind], array_values($days)));
     $html = '<div class="stat-bars" style="height:' . $height . 'px">';
@@ -1736,7 +1760,7 @@ if ($loggedIn) {
 .brand-mark.brand-logo{display:inline-flex!important;align-items:center;justify-content:center;width:auto!important;height:auto!important;padding:6px 12px!important;background:#fff!important;border-radius:14px!important;box-sizing:border-box}.brand-mark.brand-logo img{display:block;height:64px;width:auto;max-width:150px;object-fit:contain}.admin-top .brand-mark.brand-logo{padding:3px 8px!important;border-radius:10px!important}.admin-top .brand-mark.brand-logo img{height:40px;max-width:90px}
 .stats-card{display:block;margin-bottom:14px;color:var(--text)}.stats-card:hover{border-color:var(--red)}.stats-card-head{display:flex;justify-content:space-between;align-items:center}.stats-card-head h2{margin:0}.stats-card-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
 .stat-bars{display:flex;align-items:flex-end;gap:3px;margin-top:8px}.stat-bars span{flex:1;height:100%;display:flex;align-items:flex-end;min-width:2px}.stat-bars i{display:block;width:100%;background:linear-gradient(180deg,#ff5a60,var(--red));border-radius:3px 3px 0 0;min-height:0}.stat-bars span:hover i{background:#ff8c91}
-.stat-axis{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:4px}
+.stat-axis{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:4px}.stat-weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;text-align:center}.stat-weekdays>div{display:flex;flex-direction:column;align-items:center;gap:4px}.stat-wd-bar{height:100px;width:100%;display:flex;align-items:flex-end}.stat-wd-bar i{display:block;width:100%;background:linear-gradient(180deg,#ff5a60,var(--red));border-radius:4px 4px 0 0}.stat-weekdays small{color:var(--muted);font-size:11px}
 .live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:4px;animation:live-pulse 2s infinite}@keyframes live-pulse{50%{opacity:.3}}
 .range-tabs{display:flex;gap:6px;flex-wrap:wrap}.range-tabs a{padding:7px 12px;border:1px solid var(--line);border-radius:999px;color:var(--text);font-weight:700;font-size:14px}.range-tabs a.active{background:var(--red);border-color:var(--red)}
 .stats-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}.stats-cols h2{margin-top:0}
@@ -1890,6 +1914,8 @@ arsort($refGrouped);
 <div class="grid stats-grid" style="margin-top:14px"><div class="card"><div class="stat"><?= (int)$st['visitors'] ?></div><div class="stat-label">Besucher</div></div><div class="card"><div class="stat"><?= (int)$st['views'] ?></div><div class="stat-label">Seitenaufrufe</div></div><div class="card"><div class="stat"><?= h($perVisit) ?></div><div class="stat-label">Seiten je Besuch</div></div><div class="card"><div class="stat"><?= array_sum(array_map(static fn($c) => $c['hits'], $st['click'])) ?></div><div class="stat-label">Link-Klicks</div></div></div>
 <section class="card" style="margin-top:14px"><h2>Besucher pro Tag</h2><?= admin_stats_bars($st['days'], 'visitors', 150) ?><div class="stat-axis"><span><?= h(date('d.m.', strtotime(array_key_first($st['days'])))) ?></span><span>heute</span></div><p class="hint">Tipp: Mit dem Finger oder der Maus auf einen Balken zeigen, um die Zahlen des Tages zu sehen.</p></section>
 <div class="stats-cols">
+<section class="card"><h2>Uhrzeit</h2><p class="hint" style="margin-top:-6px">Wann die Besucher kommen – alle Tage im gewählten Zeitraum zusammengezählt.</p><?php if (!$st['vhour']): ?><p class="muted">Noch keine Daten – wird seit dem Update gezählt.</p><?php else: ?><?= admin_stats_profile($st) ?><?php $peak = $st['vhour']; uasort($peak, static fn($a, $b) => $b['hits'] <=> $a['hits']); $pk = (int)array_key_first($peak); ?><p class="hint">Am meisten los: <strong><?= $pk ?>–<?= $pk + 1 ?> Uhr</strong></p><?php endif; ?></section>
+<section class="card"><h2>Wochentage</h2><p class="hint" style="margin-top:-6px">Durchschnittliche Besucher pro Wochentag im gewählten Zeitraum.</p><?= admin_stats_weekdays($st['days']) ?></section>
 <section class="card"><h2>Beliebteste Seiten</h2><?php if (!$st['page']): ?><p class="muted">Noch keine Aufrufe gezählt.</p><?php else: $maxP = max(1, ...array_values(array_map(static fn($p) => $p['hits'], $st['page']))); ?><ol class="stat-list"><?php foreach (array_slice($st['page'], 0, 15, true) as $path => $p): ?><li><span class="stat-name"><a href="<?= h((string)$path) ?>" target="_blank" rel="noopener"><?= h(admin_stats_page_name($db, (string)$path)) ?></a></span><span class="stat-bar"><i style="width:<?= (int)round($p['hits'] / $maxP * 100) ?>%"></i></span><span class="stat-num"><?= (int)$p['hits'] ?></span></li><?php endforeach; ?></ol><?php endif; ?></section>
 <section class="card"><h2>Angeklickte Links</h2><p class="hint" style="margin-top:-6px">Links zu anderen Seiten (z. B. myRCM, Facebook), Dateien, E-Mail und Telefon.</p><?php if (!$st['click']): ?><p class="muted">Noch keine Klicks gezählt.</p><?php else: $maxC = max(1, ...array_values(array_map(static fn($p) => $p['hits'], $st['click']))); ?><ol class="stat-list"><?php foreach (array_slice($st['click'], 0, 15, true) as $url => $c): $u = (string)$url; $name = $c['label'] !== '' ? $c['label'] : $u; $host = preg_match('#^https?://#', $u) ? (string)parse_url($u, PHP_URL_HOST) : (str_starts_with($u, '/uploads/') ? 'Datei' : (str_starts_with($u, 'mailto:') ? 'E-Mail' : 'Telefon')); ?><li><span class="stat-name" title="<?= h($u) ?>"><?= h($name) ?> <small class="muted"><?= h(preg_replace('/^www\./', '', $host) ?? '') ?></small></span><span class="stat-bar"><i style="width:<?= (int)round($c['hits'] / $maxC * 100) ?>%"></i></span><span class="stat-num"><?= (int)$c['hits'] ?></span></li><?php endforeach; ?></ol><?php endif; ?></section>
 <section class="card"><h2>Einstiegsseiten</h2><p class="hint" style="margin-top:-6px">Auf welcher Seite die Besucher ankommen (z. B. über Google, Facebook oder einen Link).</p><?php if (!$st['entry']): ?><p class="muted">Noch keine Daten – wird seit dem Update gezählt.</p><?php else: $maxE = max(1, ...array_values(array_map(static fn($p) => $p['hits'], $st['entry']))); ?><ol class="stat-list"><?php foreach (array_slice($st['entry'], 0, 10, true) as $path => $e): ?><li><span class="stat-name"><?= h(admin_stats_page_name($db, (string)$path)) ?></span><span class="stat-bar"><i style="width:<?= (int)round($e['hits'] / $maxE * 100) ?>%"></i></span><span class="stat-num"><?= (int)$e['hits'] ?></span></li><?php endforeach; ?></ol><?php endif; ?></section>

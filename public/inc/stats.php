@@ -84,6 +84,7 @@ function rcb_stats_record_view(string $title): void
         $day = date('Y-m-d');
         rcb_stats_bump($db, $day, 'views', '');
         rcb_stats_bump($db, $day, 'page', $path, $title);
+        rcb_stats_bump($db, $day, 'hour', date('H'));
         $hash = hash('sha256', rcb_stats_salt($db, $day) . '|' . $ip . '|' . $ua);
         $stmt = $db->prepare(Database::isMysql() ? 'INSERT IGNORE INTO stats_seen (seen_key, day) VALUES (?, ?)' : 'INSERT OR IGNORE INTO stats_seen (seen_key, day) VALUES (?, ?)');
         $stmt->execute([$hash, $day]);
@@ -98,6 +99,7 @@ function rcb_stats_record_view(string $title): void
         if ($stmt->rowCount() > 0) {
             // Erster Aufruf dieses Besuchers heute.
             rcb_stats_bump($db, $day, 'entry', $path);
+            rcb_stats_bump($db, $day, 'vhour', date('H'));
             rcb_stats_bump($db, $day, 'visitors', '');
             rcb_stats_bump($db, $day, 'device', rcb_stats_device($ua));
             $host = preg_replace('/^(www\.|m\.|l\.|lm\.)/', '', $host) ?? $host;
